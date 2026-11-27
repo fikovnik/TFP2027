@@ -1,0 +1,154 @@
+% TFP 2027 project paper, Springer LNCS style (up to 20 pages).
+\documentclass[runningheads]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
+\usepackage{hyperref}
+
+\newcommand{\lean}[1]{\texttt{#1}}
+
+\begin{document}
+
+\title{From NAND to a Game, on FPGA, verified!}
+% \title{A Simple Verified Computer, Compiler, and Game}
+\titlerunning{A Verified Hack Computer in Lean~4}
+\author{Filip K\v{r}ikava}
+\authorrunning{F. K\v{r}ikava}
+\institute{Czech Technical University in Prague, Czech Republic\\
+\email{filip.krikava@fit.cvut.cz}}
+
+\maketitle
+
+\begin{abstract} 
+The goal is to build a verified HW and SW stack from the first principles which is runnable on the real hardware.
+All this should be accomplishable using open source tools and hardware runnable on entry-level FPGA.
+It should be complete enough so we can program it in sufficiently high-level programming langauges and capable of running small programs such a small games.
+The end-to-end test is to be able to run a verified version of the Nokia 6110 snake game.
+\end{abstract}
+
+\section{Introduction}
+
+  % We report on a project that builds, in Lean~4 with its core
+  % library only, a verified computing stack small enough to fit on an
+  % entry-level FPGA and complete enough to run a game: a multi-cycle Hack CPU
+  % with a memory controller, a display transmitter, and a touch poller; a small
+  % first-order typed functional language with a proved lexer, parser, type
+  % system, and elaborator; a verified compiler to the Hack instruction set; a
+  % display library; and a Snake game. One kernel-checked theorem connects the
+  % rules of the game, the source text of the program, its compiled image, the
+  % circuit, and the Verilog syntax tree of the deployed design. Every theorem
+  % depends only on the three standard axioms; the trusted base (a text printer,
+  % a board wrapper, the FPGA tools, and the device models) is stated exactly.
+  % The stack is organised as a sequence of milestones, each of which introduces
+  % one proof technique through the smallest artifact that needs it, with class
+  % material for the first two milestones. We describe the proof interfaces that
+  % let the layers compose, the evidence discipline that separates proved,
+  % simulated, tool-checked, and observed results, and what remains open.
+
+In 2005, Noam Nisan and Shimon Schocken wrote a book describing a journey of building a complete computer from scratch~\cite{nisan2021elements}.
+It included both the hardware and software.
+Starting with the hardware part, using NAND gates and sequential logic to build ALU, memory CPU and machine language connected to a complete computer architecture called the HACK machine.
+For the software part they build a simple Java-like OOP language called JACK that is compiled into a stack-based VM which is furter lowered into an assembler that produces the machine code.
+All of that on less than 300 pages.
+There is a also a popular Coursera course made by the same authors with over 200k attendees which provides a gided way through the project.
+The result works in an emulator (originally a Java based, currently a JavaScript one) which contains the 
+% cite https://www.nand2tetris.org/
+% cite https://www.coursera.org/learn/build-a-computer
+The online IDE has number of components: HW simulator, CPU emulator, VM emulator.
+It is extremely satisfying to build one's own computer from the first principles, this is from author's own experience as well as from the reading the coursera review and forum posts.
+One thing though is that one ends up with a computer which is not standalone, which only runs in an emulator.
+Wouldn't be nice to make it real.
+The last chapter \emph{Postscript - More Fun to Go} acknowledge that, it opens with the idea to run this on a real platform.
+
+This project therefore aims at creating a simple computer that can run on an entry-level FPGA.
+The real hardware brings in the physics elements - understanding how the chip works, frequency, memory limitations, circuit size limitations...
+Which makes the system more complex, but also more real and it is interesting how it affects the chip design.
+
+This is not the first project that tries that. For example Michael Schröder % cite: https://gitlab.com/x653/nand2tetris-fpga
+already did that. The implementation is in Verilog % or System Verilog ?
+and runs on Olimex development board running iCE40 FPGA family from Lattice Semiconductor.
+There are open source tools that can compile Veriolog designs and upload them to this chip.
+
+Inspired by the ICFP 2025 Satnam Singh keynote "Functional Programming for Hardware Design"
+I though it would be nice to try to build it using functional programming instead of Verilog.
+Furthermore we want to explore a fully verified path, that is to have both the HW and SW fully verified.
+What would it take to have every layer verified?
+
+Ideal candiate for that is the Lean which is both a functional programming language and a proof assistant.
+
+% TODO: The main advantages for using FP
+% TODO: what are the main theorems we want to proove
+
+The result is ...
+% TODO: how much code, how long does it take to build and what it can run
+
+This paper reports on the experience on building such a system.
+
+This is a project paper. We make three contributions:
+% TODO:
+% \begin{enumerate}
+% \item 
+% \item 
+% \item A fun game to play
+% \end{enumerate}
+
+\section{Related Work}
+\label{sec:related}
+
+% TODO: obsolete, rewrite
+The closest precedent is the composition of the CakeML compiler with the
+verified Silver processor in HOL4, which was also run on an
+FPGA~\cite{loow2019verified}; our stack is far smaller and in Lean~4, and our
+HDL boundary is weaker, since Lööw et al.\ prove down to the Verilog level and
+Lutsig~\cite{loow2021lutsig} continues to the netlist. Erbsen et
+al.~\cite{erbsen2021integration} verify an embedded system with application,
+drivers, compiler, and a RISC-V core as one Coq object, with a modular proof
+structure that we found confirmed on a smaller scale: the layers here composed
+through the interfaces of Sec
+without changes to earlier proofs.
+Kôika~\cite{bourgeat2020koika} is a rule-based hardware language with a
+verified compiler to RTL in Coq; our circuit language is deliberately minimal
+and the lowering is to a syntax tree with a trusted printer. Among the hardware
+DSLs in functional languages, Hydra~\cite{odonnell-connecting-dots},
+C$\lambda$aSH~\cite{clash-tfpie2014}, Kami~\cite{kami-icfp17}, and Silver
+Oak~\cite{silveroak} shaped the design; nand2coq~\cite{zucker-nand2coq} set out
+to verify the nand2tetris course in Coq and was not completed. On the teaching
+side, the Hitchhiker's Guide to Logical Verification~\cite{hitchhikers2024} is
+the standard Lean~4 course text; our primer differs in its audience (Haskell
+programmers), its target (state machines, machine arithmetic, and refinement
+rather than logic), and its coupling to a hardware and software artifact. The
+verified compiler to a stack machine that ends the primer follows
+\emph{Concrete Semantics}~\cite{nipkow2014concrete}.
+CompCert~\cite{leroy2009compcert} and CakeML~\cite{kumar2014cakeml} are the
+reference points for verified compilation; our compiler is a teaching-sized
+relative with a static frame layout and no optimisation.
+CircuitProver~\cite{yang2026circuitprover} uses LLM agents to prove properties
+of parameterised circuits in Lean~4; it addresses automation, which is not our
+goal, but it is the right reference for the development process we disclose
+above. We found no Lean~4 development that connects a verified compiler, a
+verified processor, and an FPGA deployment. % USER: keep only if the T49 search
+is recorded.
+
+\section{Limitations and Next Steps}
+\label{sec:limits}
+
+The theorems bound the time to the outputs of \lean{init} but not of later
+steps; a cost model in the compiler theorem would give one. No theorem decodes
+the pin waveform back to the display writes, or states that the pins are idle
+without a write. The display and touch controllers are assumptions until a
+board test checks them; USER: state the board result here. The text printer,
+the board wrapper, and the FPGA tools are trusted. The source language has no
+references and no recursion; the game fits, with 670 instruction words to
+spare. Class material exists for M0 and M1 only, and no learner has completed
+it, so this paper reports a proposed path and development experience, not
+learning outcomes. The next steps are the board tests, a small structured
+reader review of the primer, and the lessons for M2 and M3.
+
+\paragraph{Artifact.} ZENODO artifact?
+
+\bibliographystyle{splncs04}
+\bibliography{references}
+
+\end{document}

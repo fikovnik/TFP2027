@@ -1,0 +1,723 @@
+% References for the TFP project paper.
+%
+% State on 2026-11-27 (task T49). A literature search read the publisher page, the DOI record, the
+% arXiv page, or the repository of each entry on that date. The keys of the earlier file stay.
+% Three groups stay open:
+%   - An entry with "CHECK" in its note has a field that the search did not confirm.
+%   - The last block, "Not checked a second time", has entries that only one search reported.
+%   - `hitchhikers2024` was not in the search.
+% Before you cite a technical claim of a work, read the work.
+
+% ---------------------------------------------------------------------------------------------
+% nand2tetris and its descendants
+
+@book{nisan2021elements,
+  author    = {Noam Nisan and Shimon Schocken},
+  title     = {The Elements of Computing Systems: Building a Modern Computer from First Principles},
+  edition   = {Second},
+  publisher = {MIT Press},
+  year      = {2021},
+  isbn      = {978-0-262-53980-7}
+}
+
+@article{schocken2024nand,
+  author  = {Shimon Schocken},
+  title   = {Nand to {Tetris}: Building a Modern Computer System from First Principles},
+  journal = {Communications of the ACM},
+  volume  = {67},
+  number  = {5},
+  pages   = {76--85},
+  year    = {2024},
+  doi     = {10.1145/3626513}
+}
+
+@misc{schroeder-nand2tetris-fpga,
+  author = {Michael Schr{\"o}der},
+  title  = {nand2tetris-{FPGA}},
+  year   = {2020},
+  url    = {https://gitlab.com/x653/nand2tetris-fpga},
+  note   = {Course material in Verilog for the Olimex iCE40HX1K-EVB board}
+}
+
+% A fork of schroeder-nand2tetris-fpga with a complete implementation. Archived on 2026-04-25.
+@misc{c0ff33-nand2tetris-fpga,
+  title = {nand2tetris-fpga},
+  url   = {https://github.com/c0ff33-dev/nand2tetris-fpga},
+  note  = {A fork of the course of M.~Schr{\"o}der with a complete implementation}
+}
+
+% Coq files for projects 1 to 5 and an assembly file. No theorem about a CPU or a compiler.
+@misc{zucker-nand2coq,
+  author = {Philip Zucker},
+  title  = {nand2coq},
+  year   = {2018},
+  url    = {https://github.com/philzook58/nand2coq}
+}
+
+% The post has Verilog and FPGA notes, and no Coq content.
+@misc{zucker-nand2tetris-notes,
+  author = {Philip Zucker},
+  title  = {{Nand2Tetris} in {Verilog} and {FPGA} and {Coq}},
+  year   = {2018},
+  url    = {https://www.philipzucker.com/nand2tetris-in-verilog-and-fpga-and-coq/},
+  note   = {Blog post, 14 December 2018}
+}
+
+% The 2013 edition is a PDF on the site of N. Wirth. CHECK: no publisher is confirmed for it.
+@misc{wirth2013oberon,
+  author = {Niklaus Wirth and J{\"u}rg Gutknecht},
+  title  = {Project {Oberon}: The Design of an Operating System, a Compiler, and a Computer},
+  year   = {2013},
+  url    = {https://people.inf.ethz.ch/wirth/ProjectOberon/PO.System.pdf},
+  note   = {Revised edition}
+}
+
+% ---------------------------------------------------------------------------------------------
+% Functional hardware description
+
+@inproceedings{sheeran1984mufp,
+  author    = {Mary Sheeran},
+  title     = {{muFP}, a Language for {VLSI} Design},
+  booktitle = {Proceedings of the 1984 ACM Symposium on LISP and Functional Programming},
+  pages     = {104--112},
+  publisher = {ACM},
+  year      = {1984},
+  doi       = {10.1145/800055.802026}
+}
+
+@article{sheeran2005perfect,
+  author  = {Mary Sheeran},
+  title   = {Hardware Design and Functional Programming: a Perfect Match},
+  journal = {Journal of Universal Computer Science},
+  volume  = {11},
+  number  = {7},
+  pages   = {1135--1158},
+  year    = {2005},
+  doi     = {10.3217/jucs-011-07-1135}
+}
+
+% CHECK: the pages (13--70) come from a secondary source only, thus they are not in the entry.
+@incollection{jones1990ruby,
+  author    = {Geraint Jones and Mary Sheeran},
+  title     = {Circuit Design in {Ruby}},
+  booktitle = {Formal Methods for {VLSI} Design},
+  editor    = {J{\o}rgen Staunstrup},
+  publisher = {North-Holland},
+  year      = {1990}
+}
+
+% The title has "High Order", not "Higher Order".
+@incollection{odonnell1988hydra,
+  author    = {John O'Donnell},
+  title     = {Hydra: Hardware Description in a Functional Language using Recursion Equations and High Order Combining Forms},
+  booktitle = {The Fusion of Hardware Design and Verification},
+  editor    = {G. J. Milne},
+  publisher = {North-Holland},
+  pages     = {309--328},
+  year      = {1988}
+}
+
+% The page of Springer gives the title without "From Transistors to Computer Architecture:".
+@inproceedings{odonnell1995fple,
+  author    = {John O'Donnell},
+  title     = {From Transistors to Computer Architecture: Teaching Functional Circuit Specification in {Hydra}},
+  booktitle = {Functional Programming Languages in Education (FPLE '95)},
+  series    = {LNCS},
+  volume    = {1022},
+  pages     = {195--214},
+  publisher = {Springer},
+  year      = {1995},
+  doi       = {10.1007/3-540-60675-0_46}
+}
+
+@inproceedings{odonnell2002hydra,
+  author    = {John O'Donnell},
+  title     = {Overview of {Hydra}: A Concurrent Language for Synchronous Digital Circuit Design},
+  booktitle = {Proceedings of the 16th International Parallel and Distributed Processing Symposium (IPDPS 2002)},
+  publisher = {IEEE},
+  year      = {2002},
+  doi       = {10.1109/IPDPS.2002.1016653}
+}
+
+% TFPIE 2012. Courses at Glasgow, from gates to a processor for Sigma16, in Hydra. No
+% machine-checked proofs, no compiler, and simulation only.
+@article{odonnell-connecting-dots,
+  author  = {John T. O'Donnell},
+  title   = {Connecting the Dots: Computer Systems Education using a Functional Hardware Description Language},
+  journal = {Electronic Proceedings in Theoretical Computer Science},
+  volume  = {106},
+  pages   = {20--39},
+  year    = {2013},
+  doi     = {10.4204/EPTCS.106.2},
+  note    = {Proceedings of TFPIE 2012}
+}
+
+@inproceedings{bjesse1998lava,
+  author    = {Per Bjesse and Koen Claessen and Mary Sheeran and Satnam Singh},
+  title     = {Lava: Hardware Design in {Haskell}},
+  booktitle = {Proceedings of the Third ACM SIGPLAN International Conference on Functional Programming (ICFP '98)},
+  pages     = {174--184},
+  publisher = {ACM},
+  year      = {1998},
+  doi       = {10.1145/289423.289440}
+}
+
+@inproceedings{claessen1999observable,
+  author    = {Koen Claessen and David Sands},
+  title     = {Observable Sharing for Functional Circuit Description},
+  booktitle = {Advances in Computing Science -- ASIAN'99},
+  series    = {LNCS},
+  volume    = {1742},
+  pages     = {62--73},
+  publisher = {Springer},
+  year      = {1999},
+  doi       = {10.1007/3-540-46674-6_7}
+}
+
+@inproceedings{gill2009sharing,
+  author    = {Andy Gill},
+  title     = {Type-Safe Observable Sharing in {Haskell}},
+  booktitle = {Proceedings of the 2nd ACM SIGPLAN Symposium on Haskell},
+  pages     = {117--128},
+  publisher = {ACM},
+  year      = {2009},
+  doi       = {10.1145/1596638.1596653}
+}
+
+@article{kiselyov2011sharing,
+  author  = {Oleg Kiselyov},
+  title   = {Implementing Explicit and Finding Implicit Sharing in Embedded {DSLs}},
+  journal = {Electronic Proceedings in Theoretical Computer Science},
+  volume  = {66},
+  pages   = {210--225},
+  year    = {2011},
+  doi     = {10.4204/EPTCS.66.11},
+  note    = {Proceedings of DSL 2011}
+}
+
+@inproceedings{baaij2010clash,
+  author    = {Christiaan Baaij and Matthijs Kooijman and Jan Kuper and Arjan Boeijink and Marco Gerards},
+  title     = {{C$\lambda$aSH}: Structural Descriptions of Synchronous Hardware Using {Haskell}},
+  booktitle = {13th Euromicro Conference on Digital System Design: Architectures, Methods and Tools (DSD 2010)},
+  pages     = {714--721},
+  publisher = {IEEE},
+  year      = {2010},
+  doi       = {10.1109/DSD.2010.21}
+}
+
+@inproceedings{gill2010kansaslava,
+  author    = {Andy Gill and Tristan Bull and Garrin Kimmell and Erik Perrins and Ed Komp and Brett Werling},
+  title     = {Introducing {Kansas Lava}},
+  booktitle = {Implementation and Application of Functional Languages (IFL 2009)},
+  series    = {LNCS},
+  volume    = {6041},
+  pages     = {18--35},
+  publisher = {Springer},
+  year      = {2010},
+  doi       = {10.1007/978-3-642-16478-1_2}
+}
+
+@inproceedings{bachrach2012chisel,
+  author    = {Jonathan Bachrach and Huy Vo and Brian Richards and Yunsup Lee and Andrew Waterman and Rimas Avi{\v{z}}ienis and John Wawrzynek and Krste Asanovi{\'c}},
+  title     = {Chisel: Constructing Hardware in a {Scala} Embedded Language},
+  booktitle = {Proceedings of the 49th Annual Design Automation Conference (DAC '12)},
+  pages     = {1216--1225},
+  publisher = {ACM},
+  year      = {2012},
+  doi       = {10.1145/2228360.2228584}
+}
+
+@misc{singh2025keynote,
+  author       = {Satnam Singh},
+  title        = {Functional Programming for Hardware Design},
+  howpublished = {Keynote at ICFP 2025, Singapore, 13 October 2025},
+  year         = {2025},
+  url          = {https://icfp25.sigplan.org/details/icfp-2025-icfp-keynotes/1/Functional-Programming-for-Hardware-Design}
+}
+
+% Self-published. No ISBN found.
+@book{erdi2021retroclash,
+  author    = {Gerg{\H{o}} {\'E}rdi},
+  title     = {Retrocomputing with {Clash}: {Haskell} for {FPGA} Hardware Design},
+  publisher = {Self-published},
+  year      = {2021},
+  url       = {https://unsafePerform.IO/retroclash/}
+}
+
+@article{naylor2012reduceron,
+  author  = {Matthew Naylor and Colin Runciman},
+  title   = {The {Reduceron} Reconfigured and Re-Evaluated},
+  journal = {Journal of Functional Programming},
+  volume  = {22},
+  number  = {4--5},
+  pages   = {574--613},
+  year    = {2012},
+  doi     = {10.1017/S0956796812000214}
+}
+
+% The real title and authors of the earlier entry "Hardware design using Haskell and CLaSH". A
+% preprint on the TFPIE wiki, not in EPTCS. Its footer says "Submitted to: TFPIE 2013".
+@misc{clash-tfpie2014,
+  author = {Rinse Wester and Jan Kuper and Christiaan Baaij},
+  title  = {Hardware Design using {Haskell} and {C$\lambda$aSH}},
+  url    = {https://wiki.tfpie.science.ru.nl/images/f/f2/Tfpie2014_submission_9.pdf},
+  note   = {Unpublished preprint, TFPIE}
+}
+
+% A preprint on the TFPIE wiki, not in EPTCS. Students write a compiler to a processor that is
+% specified in Haskell.
+@misc{kuper2014sprockell,
+  author = {Jan Kuper},
+  title  = {The {Sprockell}},
+  year   = {2014},
+  url    = {https://wiki.tfpie.science.ru.nl/images/a/a3/Tfpie2014_submission_11.pdf},
+  note   = {Unpublished preprint, TFPIE 2014}
+}
+
+% ---------------------------------------------------------------------------------------------
+% Papers of TFP
+
+% An ISA model in Haskell with free monads and more than one interpreter.
+@inproceedings{tempel2023riscv,
+  author    = {S{\"o}ren Tempel and Tobias Brandt and Christoph L{\"u}th},
+  title     = {Versatile and Flexible Modelling of the {RISC-V} Instruction Set Architecture},
+  booktitle = {Trends in Functional Programming (TFP 2023)},
+  series    = {LNCS},
+  volume    = {13868},
+  pages     = {16--35},
+  publisher = {Springer},
+  year      = {2023},
+  doi       = {10.1007/978-3-031-38938-2_2}
+}
+
+@inproceedings{dalves2023sharing,
+  author    = {Curtis D'Alves and Lucas Dutton and Steven Gonder and Christopher Kumar Anand},
+  title     = {Alternative Methods for Retaining Explicit and Finding Implicit Sharing in Embedded {DSLs}},
+  booktitle = {Trends in Functional Programming (TFP 2023)},
+  series    = {LNCS},
+  volume    = {13868},
+  pages     = {92--105},
+  publisher = {Springer},
+  year      = {2023},
+  doi       = {10.1007/978-3-031-38938-2_6}
+}
+
+@inproceedings{xie2025combinator,
+  author    = {Yukang Xie and Craig Ramsay and Robert Stewart and Hans-Wolfgang Loidl},
+  title     = {From {Haskell} to a New Structured Combinator Processor},
+  booktitle = {Trends in Functional Programming (TFP 2025)},
+  series    = {LNCS},
+  volume    = {15652},
+  pages     = {139--164},
+  publisher = {Springer},
+  year      = {2025},
+  doi       = {10.1007/978-3-031-99751-8_7}
+}
+
+@inproceedings{gill2011kansaslava-tfp,
+  author    = {Andy Gill and Tristan Bull and Andrew Farmer and Garrin Kimmell and Ed Komp},
+  title     = {Types and Type Families for Hardware Simulation and Synthesis: The Internals and Externals of {Kansas Lava}},
+  booktitle = {Trends in Functional Programming (TFP 2010)},
+  series    = {LNCS},
+  volume    = {6546},
+  pages     = {118--133},
+  publisher = {Springer},
+  year      = {2011},
+  doi       = {10.1007/978-3-642-22941-1_8}
+}
+
+% ---------------------------------------------------------------------------------------------
+% Embedded languages: parametric syntax, free monads, more than one interpretation
+
+@inproceedings{chlipala2008phoas,
+  author    = {Adam Chlipala},
+  title     = {Parametric Higher-Order Abstract Syntax for Mechanized Semantics},
+  booktitle = {Proceedings of the 13th ACM SIGPLAN International Conference on Functional Programming (ICFP '08)},
+  pages     = {143--156},
+  publisher = {ACM},
+  year      = {2008},
+  doi       = {10.1145/1411204.1411226}
+}
+
+@article{swierstra2008alacarte,
+  author  = {Wouter Swierstra},
+  title   = {Data Types {\`a} la Carte},
+  journal = {Journal of Functional Programming},
+  volume  = {18},
+  number  = {4},
+  pages   = {423--436},
+  year    = {2008},
+  doi     = {10.1017/S0956796808006758}
+}
+
+@article{carette2009tagless,
+  author  = {Jacques Carette and Oleg Kiselyov and Chung-chieh Shan},
+  title   = {Finally Tagless, Partially Evaluated: Tagless Staged Interpreters for Simpler Typed Languages},
+  journal = {Journal of Functional Programming},
+  volume  = {19},
+  number  = {5},
+  pages   = {509--543},
+  year    = {2009},
+  doi     = {10.1017/S0956796809007205}
+}
+
+% ---------------------------------------------------------------------------------------------
+% Hardware in proof assistants
+
+% It verifies an n-bit ripple-carry adder in higher-order logic.
+@techreport{gordon1985hol,
+  author      = {Michael J. C. Gordon},
+  title       = {Why Higher-Order Logic is a Good Formalisation for Specifying and Verifying Hardware},
+  institution = {University of Cambridge, Computer Laboratory},
+  number      = {UCAM-CL-TR-77},
+  year        = {1985},
+  doi         = {10.48456/tr-77}
+}
+
+@inproceedings{braibant2011coquet,
+  author    = {Thomas Braibant},
+  title     = {Coquet: A {Coq} Library for Verifying Hardware},
+  booktitle = {Certified Programs and Proofs (CPP 2011)},
+  series    = {LNCS},
+  volume    = {7086},
+  pages     = {330--345},
+  publisher = {Springer},
+  year      = {2011},
+  doi       = {10.1007/978-3-642-25379-9_24}
+}
+
+@inproceedings{fesi,
+  author    = {Thomas Braibant and Adam Chlipala},
+  title     = {Formal Verification of Hardware Synthesis},
+  booktitle = {Computer Aided Verification (CAV 2013)},
+  series    = {LNCS},
+  volume    = {8044},
+  pages     = {213--228},
+  publisher = {Springer},
+  year      = {2013},
+  doi       = {10.1007/978-3-642-39799-8_14}
+}
+
+% The post-proceedings of TYPES 2015 came in 2018.
+@inproceedings{pizaniflor2018piware,
+  author    = {Jo{\~a}o Paulo {Pizani Flor} and Wouter Swierstra and Yorick Sijsling},
+  title     = {{Pi-Ware}: Hardware Description and Verification in {Agda}},
+  booktitle = {21st International Conference on Types for Proofs and Programs (TYPES 2015)},
+  series    = {LIPIcs},
+  volume    = {69},
+  pages     = {9:1--9:27},
+  publisher = {Schloss Dagstuhl},
+  year      = {2018},
+  doi       = {10.4230/LIPIcs.TYPES.2015.9}
+}
+
+@article{kami-icfp17,
+  author  = {Joonwon Choi and Muralidaran Vijayaraghavan and Benjamin Sherman and Adam Chlipala and Arvind},
+  title   = {Kami: A Platform for High-Level Parametric Hardware Specification and Its Modular Verification},
+  journal = {Proceedings of the ACM on Programming Languages},
+  volume  = {1},
+  number  = {ICFP},
+  pages   = {1--30},
+  year    = {2017},
+  doi     = {10.1145/3110268}
+}
+
+@inproceedings{bourgeat2020koika,
+  author    = {Thomas Bourgeat and Cl{\'e}ment Pit-Claudel and Adam Chlipala and Arvind},
+  title     = {The Essence of {Bluespec}: A Core Language for Rule-Based Hardware Design},
+  booktitle = {Proceedings of the 41st ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI 2020)},
+  pages     = {243--257},
+  publisher = {ACM},
+  year      = {2020},
+  doi       = {10.1145/3385412.3385965}
+}
+
+% No archival paper exists. The repository is archived, with the last push on 2022-05-19. A talk
+% at PLARCH 2023 by Blaxill, Gr{\"u}tter, Philipoom, and Singh has no PDF.
+@misc{silveroak,
+  author = {{Google Research}},
+  title  = {Silver Oak},
+  url    = {https://github.com/project-oak/silveroak},
+  note   = {The hardware description language Cava in Coq}
+}
+
+@article{herklotz2021vericert,
+  author  = {Yann Herklotz and James D. Pollard and Nadesh Ramanathan and John Wickerson},
+  title   = {Formal Verification of High-Level Synthesis},
+  journal = {Proceedings of the ACM on Programming Languages},
+  volume  = {5},
+  number  = {OOPSLA},
+  pages   = {1--30},
+  year    = {2021},
+  doi     = {10.1145/3485494}
+}
+
+% ---------------------------------------------------------------------------------------------
+% Verified stacks of hardware and software
+
+@article{bevier1989approach,
+  author  = {William R. Bevier and Warren A. Hunt and J Strother Moore and William D. Young},
+  title   = {An Approach to Systems Verification},
+  journal = {Journal of Automated Reasoning},
+  volume  = {5},
+  number  = {4},
+  pages   = {411--428},
+  year    = {1989},
+  doi     = {10.1007/BF00243131}
+}
+
+@article{brock1997fm9001,
+  author  = {Bishop C. Brock and Warren A. Hunt},
+  title   = {The {DUAL-EVAL} Hardware Description Language and Its Use in the Formal Specification and Verification of the {FM9001} Microprocessor},
+  journal = {Formal Methods in System Design},
+  volume  = {11},
+  number  = {1},
+  pages   = {71--104},
+  year    = {1997},
+  doi     = {10.1023/A:1008685826293}
+}
+
+@inproceedings{alkassar2008verisoft,
+  author    = {Eyad Alkassar and Mark A. Hillebrand and Dirk Leinenbach and Norbert W. Schirmer and Artem Starostin},
+  title     = {The {Verisoft} Approach to Systems Verification},
+  booktitle = {Verified Software: Theories, Tools, Experiments (VSTTE 2008)},
+  series    = {LNCS},
+  volume    = {5295},
+  pages     = {209--224},
+  publisher = {Springer},
+  year      = {2008},
+  doi       = {10.1007/978-3-540-87873-5_18}
+}
+
+@inproceedings{loow2019verified,
+  author    = {Andreas L{\"o}{\"o}w and Ramana Kumar and Yong Kiam Tan and Magnus O. Myreen and Michael Norrish and Oskar Abrahamsson and Anthony Fox},
+  title     = {Verified Compilation on a Verified Processor},
+  booktitle = {Proceedings of the 40th ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI 2019)},
+  pages     = {1041--1053},
+  publisher = {ACM},
+  year      = {2019},
+  doi       = {10.1145/3314221.3314622}
+}
+
+@inproceedings{loow2021lutsig,
+  author    = {Andreas L{\"o}{\"o}w},
+  title     = {Lutsig: A Verified {Verilog} Compiler for Verified Circuit Development},
+  booktitle = {Proceedings of the 10th ACM SIGPLAN International Conference on Certified Programs and Proofs (CPP 2021)},
+  pages     = {46--60},
+  publisher = {ACM},
+  year      = {2021},
+  doi       = {10.1145/3437992.3439916}
+}
+
+@inproceedings{erbsen2021integration,
+  author    = {Andres Erbsen and Samuel Gruetter and Joonwon Choi and Clark Wood and Adam Chlipala},
+  title     = {Integration Verification across Software and Hardware for a Simple Embedded System},
+  booktitle = {Proceedings of the 42nd ACM SIGPLAN International Conference on Programming Language Design and Implementation (PLDI 2021)},
+  pages     = {604--619},
+  publisher = {ACM},
+  year      = {2021},
+  doi       = {10.1145/3453483.3454065}
+}
+
+% ---------------------------------------------------------------------------------------------
+% Compiler correctness
+
+@inproceedings{mccarthy1967correctness,
+  author    = {John McCarthy and James Painter},
+  title     = {Correctness of a Compiler for Arithmetic Expressions},
+  booktitle = {Mathematical Aspects of Computer Science},
+  series    = {Proceedings of Symposia in Applied Mathematics},
+  volume    = {19},
+  pages     = {33--41},
+  publisher = {American Mathematical Society},
+  year      = {1967},
+  doi       = {10.1090/psapm/019/0242403}
+}
+
+% Chapter 8, "Compiler", pages 95--114, compiles IMP to a stack machine.
+@book{nipkow2014concrete,
+  author    = {Tobias Nipkow and Gerwin Klein},
+  title     = {Concrete Semantics: With {Isabelle/HOL}},
+  publisher = {Springer},
+  year      = {2014},
+  doi       = {10.1007/978-3-319-10542-0}
+}
+
+@article{bahr2015calculating,
+  author  = {Patrick Bahr and Graham Hutton},
+  title   = {Calculating Correct Compilers},
+  journal = {Journal of Functional Programming},
+  volume  = {25},
+  pages   = {e14},
+  year    = {2015},
+  doi     = {10.1017/S0956796815000180}
+}
+
+@article{leroy2009compcert,
+  author  = {Xavier Leroy},
+  title   = {Formal Verification of a Realistic Compiler},
+  journal = {Communications of the ACM},
+  volume  = {52},
+  number  = {7},
+  pages   = {107--115},
+  year    = {2009},
+  doi     = {10.1145/1538788.1538814}
+}
+
+@inproceedings{kumar2014cakeml,
+  author    = {Ramana Kumar and Magnus O. Myreen and Michael Norrish and Scott Owens},
+  title     = {{CakeML}: A Verified Implementation of {ML}},
+  booktitle = {Proceedings of the 41st ACM SIGPLAN-SIGACT Symposium on Principles of Programming Languages (POPL 2014)},
+  pages     = {179--191},
+  publisher = {ACM},
+  year      = {2014},
+  doi       = {10.1145/2535838.2535841}
+}
+
+% ---------------------------------------------------------------------------------------------
+% Stack machines
+
+@book{koopman1989stack,
+  author    = {Philip J. Koopman},
+  title     = {Stack Computers: The New Wave},
+  publisher = {Ellis Horwood},
+  year      = {1989},
+  url       = {https://users.ece.cmu.edu/~koopman/stack_computers/index.html}
+}
+
+% Not refereed. One cycle for each instruction: the two stacks are register files, not RAM.
+@inproceedings{bowman2010j1,
+  author    = {James Bowman},
+  title     = {{J1}: a Small {Forth} {CPU} Core for {FPGAs}},
+  booktitle = {26th EuroForth Conference},
+  pages     = {43--46},
+  year      = {2010},
+  url       = {http://www.euroforth.org/ef10/papers/bowman.pdf}
+}
+
+% PVS. The microcode of a processor with a stack architecture against its instruction-level
+% specification, for a subset of the instructions.
+@article{srivas1996aamp5,
+  author  = {Mandayam K. Srivas and Steven P. Miller},
+  title   = {Applying Formal Verification to the {AAMP5} Microprocessor: A Case Study in the Industrial Use of Formal Methods},
+  journal = {Formal Methods in System Design},
+  volume  = {8},
+  number  = {2},
+  pages   = {153--188},
+  year    = {1996},
+  doi     = {10.1007/BF00122419}
+}
+
+% ---------------------------------------------------------------------------------------------
+% Lean 4
+
+@inproceedings{moura2021lean4,
+  author    = {Leonardo de Moura and Sebastian Ullrich},
+  title     = {The {Lean} 4 Theorem Prover and Programming Language},
+  booktitle = {Automated Deduction -- CADE 28},
+  series    = {LNAI},
+  volume    = {12699},
+  pages     = {625--635},
+  publisher = {Springer},
+  year      = {2021},
+  doi       = {10.1007/978-3-030-79876-5_37}
+}
+
+% The paper for `bv_decide`. Our development does not use this tactic.
+@article{boving2025bvdecide,
+  author  = {Henrik B{\"o}ving and Siddharth Bhat and Luisa Cicolini and Alex Keizer and L{\'e}on Frenot and Abdalrhman Mohamed and L{\'e}o Stefanesco and Harun Khan and Joshua Clune and Clark Barrett and Tobias Grosser},
+  title   = {Interactive Bitvector Reasoning using Verified Bit-Blasting},
+  journal = {Proceedings of the ACM on Programming Languages},
+  volume  = {9},
+  number  = {OOPSLA2},
+  pages   = {3259--3285},
+  year    = {2025},
+  doi     = {10.1145/3763167}
+}
+
+% No paper found. A hardware description language in Lean 4 that follows Clash. Repository made
+% on 2026-01-16. The closest work in Lean 4: read its README again before the submission.
+@misc{sparkle-hdl,
+  author = {{Verilean}},
+  title  = {Sparkle {HDL}},
+  year   = {2026},
+  url    = {https://github.com/Verilean/sparkle},
+  note   = {A hardware description language in Lean~4}
+}
+
+@inproceedings{herklotz2026graphiti,
+  author    = {Yann Herklotz and Ayatallah Elakhras and Martina Camaioni and Paolo Ienne and Lana Josipovi{\'c} and Thomas Bourgeat},
+  title     = {Graphiti: Formally Verified Out-of-Order Execution in Dataflow Circuits},
+  booktitle = {Proceedings of the 31st ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 2 (ASPLOS 2026)},
+  pages     = {821--837},
+  publisher = {ACM},
+  year      = {2026},
+  doi       = {10.1145/3779212.3790166}
+}
+
+@misc{yang2026circuitprover,
+  author        = {Ziyi Yang and Wenji Fang and Chen Chen and Zhiyao Xie and Hongce Zhang},
+  title         = {{CircuitProver}: Agentic {Lean}~4 Theorem Proving with Reusable Circuit Proof Library for Hardware Verification},
+  year          = {2026},
+  eprint        = {2607.27259},
+  archiveprefix = {arXiv},
+  url           = {https://arxiv.org/abs/2607.27259}
+}
+
+% No paper found. An out-of-order RV64G CPU in Lean. Its ISA conformance comes from tests.
+@misc{shoumei-rtl,
+  title = {{Shoumei-RTL}},
+  year  = {2026},
+  url   = {https://github.com/atvrager/Shoumei-RTL}
+}
+
+% Agate is a language in Agda, not in Lean. Do not cite it as work in Lean.
+@misc{agate,
+  author = {Satnam Singh},
+  title  = {Agate},
+  year   = {2025},
+  url    = {https://github.com/satnam6502/agate},
+  note   = {An experimental hardware design language in Agda}
+}
+
+% Not in the search of 2026-11-27.
+@misc{hitchhikers2024,
+  author = {Anne Baanen and Alexander Bentkamp and Jasmin Blanchette and Johannes H{\"o}lzl and Jannis Limperg},
+  title  = {The Hitchhiker's Guide to Logical Verification},
+  year   = {2024},
+  note   = {2024 edition, Lean 4},
+  url    = {https://lean-forward.github.io/hitchhikers-guide/2024}
+}
+
+% ---------------------------------------------------------------------------------------------
+% Not checked a second time. One search reported each entry. A second search on 2026-11-27 did
+% not find `wang2026compcert4lean`. Open each page before you cite the entry.
+
+@misc{paraskevopoulou2026machine,
+  author        = {Zoe Paraskevopoulou},
+  title         = {Machine-Generated, Machine-Checked Proofs for a Verified Compiler (Experience Report)},
+  year          = {2026},
+  eprint        = {2602.20082},
+  archiveprefix = {arXiv},
+  url           = {https://arxiv.org/abs/2602.20082}
+}
+
+@misc{wang2026compcert4lean,
+  author        = {Cong Wang and Zhiyang Chen and Fan Long and Martin Rinard},
+  title         = {{CompCert4Lean}: Porting a Verified {C} Compiler to {Lean} in Six Weeks with Parallel Coding Agents},
+  year          = {2026},
+  eprint        = {2611.21084},
+  archiveprefix = {arXiv},
+  url           = {https://arxiv.org/abs/2611.21084}
+}
+
+@article{tu2026agentic,
+  author  = {Haoxin Tu and Huan Zhao and Yahui Song and Mehtab Zafar and Ruijie Meng and Abhik Roychoudhury},
+  title   = {Agentic Verification of Software Systems},
+  journal = {Proceedings of the ACM on Software Engineering},
+  volume  = {3},
+  number  = {FSE},
+  pages   = {3558--3581},
+  year    = {2026},
+  doi     = {10.1145/3808164}
+}
