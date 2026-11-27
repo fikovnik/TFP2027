@@ -7,7 +7,7 @@
 %   "Project Papers: Descriptions of recently started new projects".
 %
 % Page budget: 1 Intro 2, 2 Background 1.5 + figure, 3 Overview 1.5 + figure, 4 Circuits 3,
-% 5 Machine 3 + figure, 6 Board 1, 7 Software 2.5, 8 Evaluation 1, 9 Scaling 0.75,
+% 5 Machine 3 + figure, 6 Board 1.5, 7 Software 2.5, 8 Evaluation 1, 9 Scaling 0.75,
 % 10 Related work 1.5, 11 Conclusion 0.5.
 %
 % Red text (\tbd) is a number or a claim that changes when the language and the compiler get
@@ -240,13 +240,39 @@ kinds of resources.
 \end{itemize}
 
 \paragraph{The board and the devices.}
-The Olimex iCE40HX1K-EVB~\cite{olimex-evb} carries the chip, a 100\,MHz oscillator, a flash of
-2\,MB for the bitstream, two buttons, two LEDs, and a connector with 34 pins. A second small
-board, an OLIMEXINO-32U4 with the programmer firmware of Olimex, writes the flash over USB. On the
-connector we add a colour display of 2.8~inches with an ILI9341 controller, 320 by 240 pixels on
-a serial (SPI) interface, and four push buttons for the game. The board also has 512\,KB of
-external SRAM, which we do not use: the whole computer fits in the memories on the chip.%
+The Olimex iCE40HX1K-EVB~\cite{olimex-evb} carries the chip, an oscillator, a flash for the
+bitstream, an external SRAM, two buttons, two LEDs, and a connector (Table~\ref{tab:available}).
+A second small board, an OLIMEXINO-32U4 with the programmer firmware of Olimex, writes the flash
+over USB. On the connector we add a colour display with an ILI9341 controller on a serial (SPI)
+interface, and four push buttons for the game.%
 \todo{Give the price of the board, the programmer, and the display, with a source.}
+
+\begin{table}[tbp]
+\caption{What the hardware offers: the iCE40HX1K~\cite{lattice-ice40-ds}, the Olimex
+board~\cite{olimex-evb}, and the two devices that we add. Sect.~\ref{sec:board} gives the part
+that our computer uses.}
+\label{tab:available}
+\centering
+\begin{tabular}{@{}llrl@{}}
+\toprule
+& Resource & Amount & Note\\
+\midrule
+Chip & Logic cells & 1280 & each a LUT with 4 inputs, carry logic, a flip-flop\\
+& Block RAMs & 16 & 4\,kbit each, from $256\times16$ to $2048\times2$ bits\\
+& Pins & 72 & in the package with 100 pins\\
+& Global networks & 8 & for clocks; no PLL in this package\\
+\midrule
+Board & Oscillator & 100\,MHz & \\
+& Flash & 2\,MB & holds the bitstream of 32220 bytes\\
+& External SRAM & 512\,KB & 256K${}\times16$ bits\\
+& Buttons, LEDs & 2, 2 & \\
+& Connector & 34 pins & \\
+\midrule
+Added & Display & $320\times240$ & 2.8 inches, ILI9341 controller, SPI\\
+& Push buttons & 4 & on the connector\\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \paragraph{The tools.}
 Project IceStorm documented the bitstream format of the iCE40 by reverse
@@ -271,37 +297,6 @@ Lean. Every tool is open source, so every step can be inspected, but no step is 
 \lean{make snake} runs the path at the bottom, and \lean{make flash-snake} writes the flash.}
 \label{fig:pipeline}
 \end{figure}
-
-\paragraph{Our computer on the chip.}
-Table~\ref{tab:chip} gives the resources of the chip and the part that our computer uses with
-Snake. Synthesis packs the 4132 NAND gates of the Lean circuit, with the small additions of the
-board module, into 638 LUTs: about six gates per LUT. The three memories take 13 of the 16 block
-RAMs: 2048 words of program, 256 words of stack, and 1024 words of data, all of 16 bits. The
-computer runs at 25\,MHz, a quarter of the oscillator, and does 12.5 million instructions per
-second. Its longest path would allow 63\,MHz.%
-\todo{Measure the logic cells and the maximum frequency again with the final build of Snake.}
-Half of the logic cells and three block RAMs remain free.
-
-\begin{table}[tbp]
-\caption{The iCE40HX1K and the part that the computer with Snake uses.}
-\label{tab:chip}
-\centering
-\begin{tabular}{@{}lrrl@{}}
-\toprule
-Resource & Chip & Used & Note\\
-\midrule
-Logic cells & 1280 & 648 & 638 LUTs, 11 carry cells\\
-Flip-flops & 1280 & 143 & 53 in the CPU, 64 in the port words\\
-Block RAMs of 4\,kbit & 16 & 13 & ROM 8, stack 1, data 4\\
-Pins & 72 & 13 & clock 1, display 4, LEDs 2, buttons 6\\
-Clock (MHz) & 100 & 25 & the longest path allows 63\\
-\midrule
-NAND gates in Lean & & 4132 & ALU 731, CPU 3354\\
-Program words & 2048 & \tbd{1894} & Snake and the library\\
-Data words & 1024 & \tbd{345} & \\
-\bottomrule
-\end{tabular}
-\end{table}
 
 % ---------------------------------------------------------------------------------------------
 \section{The Stack at a Glance}
@@ -471,6 +466,37 @@ discharges. Alternatives: an inductive relation, and a partial \lean{step}.
 % ---------------------------------------------------------------------------------------------
 \section{Meeting the Board}
 \label{sec:board}
+
+\paragraph{What the computer uses.}
+Table~\ref{tab:used} gives the part of the chip that our computer uses with Snake. Synthesis packs the 4132 NAND gates of the Lean circuit, with the small additions of the
+board module, into 638 LUTs: about six gates per LUT. The three memories take 13 of the 16 block
+RAMs: 2048 words of program, 256 words of stack, and 1024 words of data, all of 16 bits. The
+computer runs at 25\,MHz, a quarter of the oscillator, and does 12.5 million instructions per
+second. Its longest path would allow 63\,MHz.%
+\todo{Measure the logic cells and the maximum frequency again with the final build of Snake.}
+Half of the logic cells and three block RAMs remain free, and the external SRAM of the board
+stays unused.
+
+\begin{table}[tbp]
+\caption{The part of the chip that the computer with Snake uses.}
+\label{tab:used}
+\centering
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Resource & Chip & Used & Note\\
+\midrule
+Logic cells & 1280 & 648 & 638 LUTs, 11 carry cells\\
+Flip-flops & 1280 & 143 & 53 in the CPU, 64 in the port words\\
+Block RAMs of 4\,kbit & 16 & 13 & ROM 8, stack 1, data 4\\
+Pins & 72 & 13 & clock 1, display 4, LEDs 2, buttons 6\\
+Clock (MHz) & 100 & 25 & the longest path allows 63\\
+\midrule
+NAND gates in Lean & & 4132 & ALU 731, CPU 3354\\
+Program words & 2048 & \tbd{1894} & Snake and the library\\
+Data words & 1024 & \tbd{345} & \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \begin{plan}
 (1 page.) \emph{Ports as memory words.} Four words after the data memory. The world writes the
