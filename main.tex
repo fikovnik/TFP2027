@@ -1,19 +1,36 @@
-% TFP 2027 project paper, Springer LNCS style (up to 20 pages).
+% TFP 2027 project paper, Springer LNCS style (up to 20 pages). Build: make.
+%
+% The call of TFP 2027 (https://trendsfp.github.io/2027/cfp.html, read on 2026-11-27):
+%   Kyoto, 12 to 15 March 2027. LNCS style. Extended abstract 4 to 10 pages, full paper up to 20.
+%   Full papers before the symposium: 3 Dec 2026. Draft papers: 28 Jan 2027.
+%   Review after the symposium: 29 Apr 2027 (tentative).
+%   "Project Papers: Descriptions of recently started new projects".
+%
+% Page budget: 1 Intro 2, 2 Background 1.5 + figure, 3 Overview 1.5 + figure, 4 Circuits 3,
+% 5 Machine 3 + figure, 6 Board 1, 7 Software 2.5, 8 Evaluation 1, 9 Scaling 0.75,
+% 10 Related work 1.5, 11 Conclusion 0.5.
+%
+% Red text (\tbd) is a number or a claim that changes when the language and the compiler get
+% simpler. Blue text (plan) is the plan of a section, not paper text.
 \documentclass[runningheads]{llncs}
 \usepackage[T1]{fontenc}
 \usepackage{graphicx}
 \usepackage{booktabs}
+\usepackage{xcolor}
 \usepackage{tikz}
 \usetikzlibrary{positioning}
 \usepackage{hyperref}
+\setlength{\marginparwidth}{3cm}
+\usepackage[textsize=scriptsize]{todonotes}
 
 \newcommand{\lean}[1]{\texttt{#1}}
+\newcommand{\tbd}[1]{\textcolor{red!70!black}{#1}}
+\newenvironment{plan}{\par\smallskip\noindent\begingroup\small\color{blue!50!black}\textbf{Plan.}\ }{\endgroup\par\smallskip}
 
 \begin{document}
 
-\title{From NAND to a Game, on FPGA, verified!}
-% \title{A Simple Verified Computer, Compiler, and Game}
-\titlerunning{A Verified Hack Computer in Lean~4}
+\title{From NAND to Snake: A Small Verified Computer in Lean~4, on a Real FPGA}
+\titlerunning{From NAND to Snake, Verified}
 \author{Filip K\v{r}ikava}
 \authorrunning{F. K\v{r}ikava}
 \institute{Czech Technical University in Prague, Czech Republic\\
@@ -21,132 +38,614 @@
 
 \maketitle
 
-\begin{abstract} 
-The goal is to build a verified HW and SW stack from the first principles which is runnable on the real hardware.
-All this should be accomplishable using open source tools and hardware runnable on entry-level FPGA.
-It should be complete enough so we can program it in sufficiently high-level programming langauges and capable of running small programs such a small games.
-The end-to-end test is to be able to run a verified version of the Nokia 6110 snake game.
+\begin{abstract}
+\emph{The Elements of Computing Systems} teaches how a computer works by building one, from NAND
+gates to a game, inside a simulator. This project paper reports on the same journey with two
+changes. First, every layer is a functional program in Lean~4, and machine-checked theorems
+connect the layers. Second, the result runs on real hardware: an entry-level FPGA with 1280
+logic cells, programmed with open-source tools. The stack has a circuit language (a free monad
+over NAND gates), a 16-bit stack processor, a small typed imperative language with its compiler,
+a display library, and the game Snake, which runs on the board. The theorems compose into one
+statement: for every input, a compiled program on the cycle-level model of the computer computes
+what the semantics of its source prescribes. The development uses only the Lean core library,
+with no SMT solver and no bit-blasting, and fewer than 1000 lines of it take the machine from one
+NAND gate to its instruction set. The hardware is complete; the language and its compiler work
+end to end, and we are still looking for their simplest form. We describe the design decisions
+that keep the stack small enough for one person to build and to understand: a stack machine as
+the interface between hardware and software, circuits that are parametric in their wires, and
+state that lives outside the circuit. For each decision we report the alternatives that we built
+and measured, and we state exactly what remains trusted.
+
+\keywords{Lean~4 \and functional hardware description \and verified compilation \and stack
+machine \and FPGA \and nand2tetris}
 \end{abstract}
 
+% ---------------------------------------------------------------------------------------------
 \section{Introduction}
+\label{sec:intro}
 
-  % We report on a project that builds, in Lean~4 with its core
-  % library only, a verified computing stack small enough to fit on an
-  % entry-level FPGA and complete enough to run a game: a multi-cycle Hack CPU
-  % with a memory controller, a display transmitter, and a touch poller; a small
-  % first-order typed functional language with a proved lexer, parser, type
-  % system, and elaborator; a verified compiler to the Hack instruction set; a
-  % display library; and a Snake game. One kernel-checked theorem connects the
-  % rules of the game, the source text of the program, its compiled image, the
-  % circuit, and the Verilog syntax tree of the deployed design. Every theorem
-  % depends only on the three standard axioms; the trusted base (a text printer,
-  % a board wrapper, the FPGA tools, and the device models) is stated exactly.
-  % The stack is organised as a sequence of milestones, each of which introduces
-  % one proof technique through the smallest artifact that needs it, with class
-  % material for the first two milestones. We describe the proof interfaces that
-  % let the layers compose, the evidence discipline that separates proved,
-  % simulated, tool-checked, and observed results, and what remains open.
+In \emph{The Elements of Computing Systems}~\cite{nisan2021elements}, better known as
+\emph{nand2tetris}, Nisan and Schocken lead the reader from a single NAND gate to a computer
+that runs Tetris. The reader builds every layer on top of the previous one: gates, an ALU, a
+CPU, an assembler, a virtual machine, a compiler, and an operating system. A popular online
+course follows the book~\cite{schocken2024nand}.%
+\todo{Coursera: a live counter showed 245,806 learners for part I on 2026-11-27. Cite it with an
+access date, or drop the number.}
+The appeal of the journey is that nothing is left to magic, and building a whole computer, one
+layer at a time, is deeply satisfying. Two things are nevertheless taken on trust. The computer
+lives in a simulator, so the design never meets a clock, a memory that needs time to answer, or a
+chip with a fixed number of cells. And each layer is checked by test scripts, so the reader never
+states what it means for a layer to be correct, or why the layers fit together.
 
-In 2005, Noam Nisan and Shimon Schocken wrote a book describing a journey of building a complete computer from scratch~\cite{nisan2021elements}.
-It included both the hardware and software.
-Starting with the hardware part, using NAND gates and sequential logic to build ALU, memory CPU and machine language connected to a complete computer architecture called the HACK machine.
-For the software part they build a simple Java-like OOP language called JACK that is compiled into a stack-based VM which is furter lowered into an assembler that produces the machine code.
-All of that on less than 300 pages.
-There is a also a popular Coursera course made by the same authors with over 200k attendees which provides a gided way through the project.
-The result works in an emulator (originally a Java based, currently a JavaScript one) which contains the 
-% cite https://www.nand2tetris.org/
-% cite https://www.coursera.org/learn/build-a-computer
-The online IDE has number of components: HW simulator, CPU emulator, VM emulator.
-It is extremely satisfying to build one's own computer from the first principles, this is from author's own experience as well as from the reading the coursera review and forum posts.
-One thing though is that one ends up with a computer which is not standalone, which only runs in an emulator.
-Wouldn't be nice to make it real.
-The last chapter \emph{Postscript - More Fun to Go} acknowledge that, it opens with the idea to run this on a real platform.
+Each of the two gaps has been closed on its own. The closing chapter of the book invites the
+reader to make the computer run on a real platform,%
+\todo{Check the closing chapter of the 2nd edition (``More Fun to Go'', p.~273). The 2005 draft
+(``Postscript: More Fun to Go'') asks for a ``real platform, made from some real stuff'', and
+names chip fabrication or emulation on a phone, not an FPGA.}
+and \emph{nand2tetris-fpga}~\cite{schroeder-nand2tetris-fpga} does so: it moves the Hack
+computer to a Lattice iCE40 FPGA, in Verilog, with an open-source tool chain. On the
+verification side, a line of work that runs from the CLI stack~\cite{bevier1989approach} through
+Verisoft~\cite{alkassar2008verisoft} to CakeML on the Silver processor~\cite{loow2019verified}
+and the embedded system of Erbsen et al.~\cite{erbsen2021integration} proves complete hardware
+and software stacks correct, and the last two run on FPGAs. These are landmark results, and
+they are large: each one is the work of a team over several years. They are not projects that
+one builds for the pleasure of understanding a computer.
 
-This project therefore aims at creating a simple computer that can run on an entry-level FPGA.
-The real hardware brings in the physics elements - understanding how the chip works, frequency, memory limitations, circuit size limitations...
-Which makes the system more complex, but also more real and it is interesting how it affects the chip design.
+This paper asks whether the two can be had together at the scale of nand2tetris. \emph{What is
+the smallest computing stack that is real, in that it runs on a board and plays a game, and
+verified, in that one theorem relates the text of the program to the behaviour of the gates? And
+can it be written as ordinary functional programs?}
 
-This is not the first project that tries that. For example Michael Schröder % cite: https://gitlab.com/x653/nand2tetris-fpga
-already did that. The implementation is in Verilog % or System Verilog ?
-and runs on Olimex development board running iCE40 FPGA family from Lattice Semiconductor.
-There are open source tools that can compile Veriolog designs and upload them to this chip.
+Functional programming is a natural medium for the attempt. The description of circuits as
+functional programs is an old
+idea~\cite{sheeran1984mufp,odonnell1988hydra,bjesse1998lava,baaij2010clash}, and
+O'Donnell~\cite{odonnell-connecting-dots} has taught computer systems this way, from logic gates
+to a processor. Satnam Singh's keynote at ICFP 2025~\cite{singh2025keynote} prompted us to try
+the nand2tetris journey with functional programs in place of Verilog. A proof assistant based on
+dependent types adds what a hardware description language does not have: the circuit, its
+specification, the proof that connects the two, the compiler, and the program that prints the
+hardware description are all terms of one language. We use Lean~4~\cite{moura2021lean4}, which is
+a practical functional language and a proof assistant at the same time.
 
-Inspired by the ICFP 2025 Satnam Singh keynote "Functional Programming for Hardware Design"
-I though it would be nice to try to build it using functional programming instead of Verilog.
-Furthermore we want to explore a fully verified path, that is to have both the HW and SW fully verified.
-What would it take to have every layer verified?
+\paragraph{The result.}
+Fig.~\ref{fig:stack} shows the stack. A circuit is a value of a free monad over two kinds of
+cell, a NAND gate and a constant wire, and it is polymorphic in the type of its wires. One
+instance of the wire type gives a simulator, a second one counts the gates, and a third one
+prints Verilog, all for the same value that the theorems are about. From such circuits we build
+an adder and an ALU, proved correct for every word width against the bit-vector operations of
+the Lean core library, and then a 16-bit stack processor with 13 instructions, proved to execute
+its instruction-set semantics in two clock cycles per instruction. A small typed imperative
+language compiles to this instruction set. Its compiler is proved correct, and the composition
+with the hardware theorem relates the semantics of a source program directly to the cycle-level
+model of the computer. A display library in the source language is proved against a model of the
+display, and the game Snake is written on top of it. The computer has 4132 NAND gates. On a
+Lattice iCE40HX1K it uses 648 of the 1280 logic cells and 13 of the 16 block RAMs, and Snake
+fills \tbd{1894} of the 2048 words of program memory. The development uses the Lean core library
+only: no Mathlib, no SMT solver, no bit-blasting, and no axiom beyond the three standard ones.
 
-Ideal candiate for that is the Lean which is both a functional programming language and a proof assistant.
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/stack.pdf}
+\caption{The stack, its theorems, and its size. A box is a level of description with a
+semantics in Lean. A solid arrow is a theorem that relates two levels, and a dashed arrow is a
+trusted step that tests cover. The brackets on the right mark the two end-to-end theorems. The
+numbers count the lines of Lean that are not blank and not comments: \emph{code} is the
+definitions that run or that the printer prints, and \emph{proof} is the theorems, their
+proofs, and the definitions that only the proofs use. Tests, examples, the assembler, and its
+test program are not counted.}
+\label{fig:stack}
+\end{figure}
 
-% TODO: The main advantages for using FP
-% TODO: what are the main theorems we want to proove
+\paragraph{The lesson.}
+What we want to convey is less the artifact than the decisions that keep it small. Real hardware
+constrains the design, and so does proof. Our experience is that the two constraints often point
+in the same direction, and that a functional formulation makes the common solution visible.
+Four examples follow, and Sects.~\ref{sec:circuits} to~\ref{sec:board} develop them.
+\begin{itemize}
+\item \emph{A stack machine is the waist of the stack.} We replace the register machine and the
+  virtual machine of nand2tetris by one stack instruction set. Its code is dense enough that the
+  whole game fits in the memory on the chip. Its stack is not a part of the data memory, so the
+  compiler proof needs no framing argument for temporary values.
+\item \emph{Two cycles per instruction match a memory with a clock.} The block RAMs of the FPGA
+  answer one clock edge after the address. A fetch cycle that only gives addresses and an execute
+  cycle that only uses the answers fit this memory with no bypass logic, and the proof that two
+  cycles do one instruction has no case for a read that meets a write.
+\item \emph{The circuit has no state.} Registers and memories exist only at the top level. The
+  circuit of the computer is one combinational function from the current registers and the
+  memory outputs to the next ones. Its correctness is an equation between two functions, and the
+  theorem about clock cycles does not mention a gate.
+\item \emph{Write the circuit for the proof, and let synthesis optimise.} Our instruction
+  decoder is a multiplexer tree over constants that come from the \lean{decode} function of the
+  specification. It has 1020 of the 3354 NAND gates of the CPU, and after synthesis it costs 22
+  logic cells. The number of NAND gates is a poor estimate of the size on the chip, so the form
+  that is the easiest to prove is affordable.
+\end{itemize}
+We did not find these decisions by foresight. For each layer we built the alternatives as
+compiled Lean files and measured them: lines of code and proof, NAND gates, and logic cells
+after synthesis.
 
-The result is ...
-% TODO: how much code, how long does it take to build and what it can run
+\paragraph{Contributions.}
+This is a project paper. The hardware is complete. The software layers work end to end, and
+Snake runs on the board, but we are still looking for the simplest language and compiler that
+carry the game (Sects.~\ref{sec:software} and~\ref{sec:scaling}). The paper makes the following
+contributions.
+\begin{enumerate}
+\item \emph{A complete verified stack at a small scale} (Sect.~\ref{sec:overview}): from NAND
+  gates to a typed language and a game, with one end-to-end theorem and an explicit trusted
+  base, running on an FPGA with 1280 logic cells. To our knowledge, it is the first
+  development in Lean~4 that composes a verified compiler with a processor that is verified from
+  its gates, and that runs on an FPGA.%
+  \todo{Repeat the search for this claim before the submission (GitHub, arXiv, Lean Zulip). The
+  last search is of 2026-11-27.}
+\item \emph{A functional kernel for verified circuits} (Sect.~\ref{sec:circuits}): a free monad
+  over NAND cells with three interpretations, buses with a kernel of four combinators that have
+  one law each, and proofs of an adder and an ALU for every width that use induction and
+  rewriting only.
+\item \emph{A machine designed for the FPGA and for the proof at the same time}
+  (Sects.~\ref{sec:machine} and~\ref{sec:board}): the stack instruction set, the two-cycle
+  processor, the state outside the circuit, and input and output as memory words, with the chain
+  of theorems that takes the gates to the instruction set.
+\item \emph{Measured alternatives} (throughout, and Sect.~\ref{sec:eval}): for each layer, the
+  designs that we did not select, with their costs, among them a comparison with the Hack
+  machine of nand2tetris on the same chip.
+\item A game of Snake.
+\end{enumerate}
 
-This paper reports on the experience on building such a system.
+\paragraph{What this paper is not.}
+It is not a course, and we have no evidence about teaching. It does not introduce a new
+verification technique: each proof is a standard one, and the point is how little is necessary.
+The proofs stop at a cycle-level model of the gates, the registers, and the memories. The
+Verilog printer, the synthesis tools, and the models of the devices are trusted
+(Sect.~\ref{sec:trust}). Sect.~\ref{sec:scaling} reports how the development was done,
+including the use of LLM agents, and what a richer language and a better game cost.
 
-This is a project paper. We make three contributions:
-% TODO:
-% \begin{enumerate}
-% \item 
-% \item 
-% \item A fun game to play
-% \end{enumerate}
+% ---------------------------------------------------------------------------------------------
+\section{Background: FPGAs and Our Board}
+\label{sec:fpga}
 
+This section gives what the rest of the paper needs to know about FPGAs. Kuon et
+al.~\cite{kuon2008fpga} give a survey.
+
+\paragraph{FPGAs.}
+A field-programmable gate array (FPGA) is a chip whose circuit is chosen after manufacture. It
+contains a grid of small programmable elements, a programmable network of wires between them,
+and pins. A configuration, a file of bits called a \emph{bitstream}, sets the function of each
+element and the switches of the network. Once it has loaded a configuration, the chip behaves as
+the circuit that the configuration describes, at the speed of hardware. The chip has no NAND
+gates: a tool chain translates a circuit description into the elements that the chip has, and the
+cost of a design depends on what these elements are.
+
+\paragraph{The iCE40HX1K.}
+Our chip is the Lattice iCE40HX1K~\cite{lattice-ice40-ds} in a package with 100 pins. It has four
+kinds of resources.
+\begin{itemize}
+\item \emph{Logic cells.} The chip has 1280, in 160 tiles of eight. A logic cell has a look-up
+  table (LUT) with four inputs, a carry circuit for adders, and a D flip-flop. A LUT is a memory
+  of 16 bits that its four inputs address, so its contents are a truth table, and one LUT
+  computes any Boolean function of four inputs. A group of NAND gates with at most four inputs
+  between them fits in one LUT. The flip-flop can register the output of the LUT, and it is the
+  only state in a logic cell.
+\item \emph{Block RAMs.} The chip has 16 memories of 4\,kbit each, in shapes from 256 words of 16
+  bits to 2048 words of 2 bits. A block RAM is synchronous: it registers its address at a clock
+  edge, and the word appears only after that edge. A circuit therefore cannot compute an address
+  and use the word at that address in the same clock cycle. This fact gives our processor its two
+  cycles (Sect.~\ref{sec:machine}).
+\item \emph{Pins and clocks.} The package has 72 pins for input and output, and the chip has
+  eight global networks that bring a clock to all flip-flops. This package has no PLL, the circuit
+  that makes a clock of a new frequency, so a slower clock comes from a counter.
+\item \emph{Configuration.} The configuration memory loses its contents without power. At
+  power-on, the chip reads its bitstream of 32220 bytes from a flash memory on the board, and
+  every flip-flop starts at zero. The bitstream also holds the initial contents of all block
+  RAMs, so our program is a part of the bitstream.
+\end{itemize}
+
+\paragraph{The board and the devices.}
+The Olimex iCE40HX1K-EVB~\cite{olimex-evb} carries the chip, a 100\,MHz oscillator, a flash of
+2\,MB for the bitstream, two buttons, two LEDs, and a connector with 34 pins. A second small
+board, an OLIMEXINO-32U4 with the programmer firmware of Olimex, writes the flash over USB. On the
+connector we add a colour display of 2.8~inches with an ILI9341 controller, 320 by 240 pixels on
+a serial (SPI) interface, and four push buttons for the game. The board also has 512\,KB of
+external SRAM, which we do not use: the whole computer fits in the memories on the chip.%
+\todo{Give the price of the board, the programmer, and the display, with a source.}
+
+\paragraph{The tools.}
+Project IceStorm documented the bitstream format of the iCE40 by reverse
+engineering~\cite{icestorm}, and the chip has had a complete open-source tool chain since
+then~\cite{shah2019yosys}. Fig.~\ref{fig:pipeline} shows our flow. Lean checks the proofs and
+then prints the design: the circuit as structural Verilog with one line per NAND gate, two
+Verilog modules that we write as text (the registers and the memories, and the board), the
+program as the initial contents of the ROM, and a file with the pins and the clock frequency.
+Yosys synthesises the Verilog into the cells of the iCE40: it maps the memories to block RAMs,
+the registers to flip-flops, and the gates to LUTs, where it merges many gates into one LUT.
+Nextpnr places each cell on a site of the chip, routes the wires between the sites, and computes
+the longest path of each clock. It stops with an error if a path does not fit in the clock
+period. Icepack writes the bitstream, and the programmer writes it to the flash. On a side path,
+Icarus Verilog simulates the printed Verilog in test benches whose expected values come from
+Lean. Every tool is open source, so every step can be inspected, but no step is verified
+(Sect.~\ref{sec:trust}).
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/pipeline.pdf}
+\caption{From Lean to the board. In the repository, \lean{make sim} runs the test benches,
+\lean{make snake} runs the path at the bottom, and \lean{make flash-snake} writes the flash.}
+\label{fig:pipeline}
+\end{figure}
+
+\paragraph{Our computer on the chip.}
+Table~\ref{tab:chip} gives the resources of the chip and the part that our computer uses with
+Snake. Synthesis packs the 4132 NAND gates of the Lean circuit, with the small additions of the
+board module, into 638 LUTs: about six gates per LUT. The three memories take 13 of the 16 block
+RAMs: 2048 words of program, 256 words of stack, and 1024 words of data, all of 16 bits. The
+computer runs at 25\,MHz, a quarter of the oscillator, and does 12.5 million instructions per
+second. Its longest path would allow 63\,MHz.%
+\todo{Measure the logic cells and the maximum frequency again with the final build of Snake.}
+Half of the logic cells and three block RAMs remain free.
+
+\begin{table}[tbp]
+\caption{The iCE40HX1K and the part that the computer with Snake uses.}
+\label{tab:chip}
+\centering
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Resource & Chip & Used & Note\\
+\midrule
+Logic cells & 1280 & 648 & 638 LUTs, 11 carry cells\\
+Flip-flops & 1280 & 143 & 53 in the CPU, 64 in the port words\\
+Block RAMs of 4\,kbit & 16 & 13 & ROM 8, stack 1, data 4\\
+Pins & 72 & 13 & clock 1, display 4, LEDs 2, buttons 6\\
+Clock (MHz) & 100 & 25 & the longest path allows 63\\
+\midrule
+NAND gates in Lean & & 4132 & ALU 731, CPU 3354\\
+Program words & 2048 & \tbd{1894} & Snake and the library\\
+Data words & 1024 & \tbd{345} & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------------------------------
+\section{The Stack at a Glance}
+\label{sec:overview}
+
+\subsection{Levels and Theorems}
+\label{sec:levels}
+
+Fig.~\ref{fig:stack} shows the stack from the game to the chip.%
+\todo{The red numbers of the figure belong to the software. Update them after the simplification
+of the language and the compiler, and then make them black.}
+The instruction set is in the middle: the hardware proofs end at \lean{Isa.step}, and the
+compiler proof starts there. Below it, a circuit is a list of NAND cells, with
+\lean{Circuit.eval} as its semantics. The theorem \lean{eval\_computer} states that the circuit
+of the computer computes the cycle function of the model for all values of the registers and of
+the memory outputs. The cycle model \lean{Computer.tick} applies this function at each clock
+edge: the registers take their next values, and each block RAM reads and writes. The theorem
+\lean{tick\_tick} states that two clock edges from the start of an instruction do one step of
+the instruction-set semantics, and \lean{run\_computer} extends it to every number of
+instructions. Above the instruction set, \lean{compile\_correct} states that a compiled program
+simulates its source program.
+
+The end-to-end theorem \lean{compile\_computer} composes the two halves. In words: if the
+compiler accepts a program, then for every stream of input words there is a map from the steps
+of the source program to the times of the machine. The map starts at zero, never decreases, and
+has no bound. At the time of each source step, the data memory of the cycle model with the
+circuit holds the store of the source program, and the stack of the processor never overflows.
+The theorem \lean{computer\_display} adds the display: a model of the display that reads the
+pins of the computer sees what it sees in the source run. With it, the specification of a
+library function, for example ``\lean{draw\_rect} fills the rectangle with the colour'', becomes
+a statement about the pins of the computer.
+
+\begin{plan}
+The Lean statement of \lean{compile\_computer} in its simplified form, after the
+simplification of the software. A table that maps the chapters of nand2tetris to our levels,
+with the three deliberate differences: no Hack, no virtual machine, and no operating system in
+assembly.
+\end{plan}
+
+\subsection{Where We Draw the Line}
+\label{sec:trust}
+
+A theorem is only as good as what it assumes. We draw the line at the Lean kernel and at the
+cycle-level model of the chip. We trust five groups of things.
+\begin{enumerate}
+\item \emph{Lean.} We trust the kernel of Lean and its three standard axioms
+  (\lean{propext}, \lean{Quot.sound}, and \lean{Classical.choice}). We use neither
+  \lean{native\_decide} nor
+  \lean{bv\_decide}, which run compiled code and therefore add the Lean compiler to the trusted
+  base~\cite{boving2025bvdecide}.%
+  \todo{Check in the paper of B\"oving et al.\ that \lean{bv\_decide} depends on
+  \lean{Lean.ofReduceBool}.}
+  Where a proof computes, \lean{decide +kernel} does the computation in the kernel.
+\item \emph{The specifications.} A theorem says nothing if its statement is wrong. We trust
+  \lean{Lang.step} as the meaning of a source program, \lean{Ports.step} as the behaviour of the
+  world (it writes the input word after each instruction), the model of the display, and the
+  definitions that appear in the statements, for example the place of each variable in memory.
+  These definitions are short, and tests run them on examples. The parser is in this group: the
+  theorems are about the core program, and tests compare the parser output with the expected
+  core terms.
+\item \emph{The model below the gates.} \lean{Cell.eval} states in one line that a NAND cell
+  computes NAND. \lean{Computer.tick} states what happens at a clock edge: each register takes its
+  next value, and each block RAM writes its word and returns the word at the address that it had
+  before the edge. The two-cycle design keeps this model simple, because no instruction uses a
+  word that a memory reads at the address it writes at the same edge. We also trust that the
+  configured chip starts in the state of the theorem, with every register at zero and the
+  program in the ROM.
+\item \emph{The parametricity rule.} A circuit is a function that is polymorphic in the type of
+  its wires, and it must not examine them: it has no type-class argument about wires and no
+  function from wires to data. Under this rule, the value that \lean{eval} runs and the value
+  that the printer prints are the same circuit. The rule is a discipline that a reader checks.
+  Lean does not prove it.
+\item \emph{From Lean to the chip.} We trust the printer, which writes one Verilog line for each
+  cell (37 lines of Lean), and the two Verilog modules that we write as text in Lean (148 lines:
+  the registers and the block RAMs, and the board with its clock divider, its button
+  synchronizers, and its pins). We trust yosys, nextpnr, icepack, the programmer, the chip, and
+  the electrical behaviour of the display and the buttons.
+\end{enumerate}
+
+Why the line is here: everything above it is a pure function that Lean states directly. Below
+it, a proof would need a formal semantics of Verilog and of the way synthesis reads it, as in the
+work of L\"o\"ow et al.~\cite{loow2019verified,loow2021lutsig}, and then the details of a chip
+whose bitstream format comes from reverse engineering. We cover the trusted steps with tests
+instead. The test benches simulate the printed Verilog with expected values that come from the
+same Lean values. One of them runs Snake with two button presses and compares \tbd{1888} bytes on
+the pins of the display. Wrong versions of each hand-written module fail these test benches.
+Nextpnr checks the timing, and the game runs on the board.
+
+% ---------------------------------------------------------------------------------------------
+\section{Circuits as Functional Programs}
+\label{sec:circuits}
+
+\begin{plan}
+(3 pages. The first of the two core sections.)
+
+\emph{A free monad over NAND.} The types \lean{Cell V} and \lean{Circuit V $\alpha$},
+\lean{bind}, and the three direct recursions \lean{eval} (\lean{V := Bool}), \lean{gateCount}
+(\lean{V := Unit}), and the printer (\lean{V := String}). The monadic bind is the let-binding that
+names a wire, so sharing is explicit and there is no observable-sharing problem. The law
+\lean{eval\_bind} makes \lean{eval} a monad morphism into the identity monad, so \lean{simp} turns
+a \lean{do} block into a Boolean expression. The parametricity rule: a circuit cannot examine a
+wire, so the value that we prove is the value that we print. Alternative measured: a fold with a
+fusion law (43 against 48 code lines).
+
+\emph{Buses.} The inductive family \lean{Bus V n} and its kernel: indexing, \lean{ofFn},
+\lean{mapM}, \lean{zipWithM}, each with one law about bit $i$. Every bitwise gate is one line,
+and its proof is \lean{ext i; simp}. Alternatives measured: the core type \lean{Vector} (162
+against 128 lines) and the index function \lean{Fin n $\to$ V} (127 lines, but each read of a
+wire computes the bus again).
+
+\emph{An adder for every width.} The full adder (12 NAND gates), the ripple-carry adder as a
+recursion on the bus, and \lean{eval\_adder} against \lean{BitVec.adc} of the core library. The
+proof is the induction that the recursion has. No bit-blasting: the theorem is for all $n$.
+
+\emph{Selection and the ALU.} The combinator \lean{select} (a multiplexer tree over a table of
+leaf circuits) and its one law. The ALU with operations as data: \lean{AluOp.eval} is the
+specification, and \lean{eval\_alu} is one equation for every width. Four ALU designs measured,
+with the first evidence that the NAND count does not predict the logic cells (75\% more NAND
+gates gave 22\% more cells).
+\end{plan}
+
+% ---------------------------------------------------------------------------------------------
+\section{A Stack Machine as the Waist}
+\label{sec:machine}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/architecture.pdf}
+\caption{The computer on the board. The circuit \lean{computer} is a Lean value with its
+proofs, and its gate counts come from \lean{gateCount}. The module \lean{machine} adds the
+registers and the three block RAMs, and \lean{Computer.tick} is its Lean model. The module
+\lean{board} adds the clock, the button synchronizers, and the pins. Each memory gets its
+addresses and its write port from the circuit and returns one word: the instruction \lean{ir},
+the third word of the stack \lean{c}, and the data word \lean{m}. The registers \lean{t} and
+\lean{n} hold the top two words of the stack, and the stack memory holds the others.}
+\label{fig:architecture}
+\end{figure}
+
+\begin{plan}
+(3 pages + Fig.~\ref{fig:architecture}. The second core section.)
+
+\emph{The instruction set.} 13 instruction forms in one 16-bit word, a state of \lean{pc}, a
+stack, and a data memory, and the total function \lean{Isa.step}. Every word decodes. Why not
+Hack: the measured comparison on the same chip (program memory on the chip, code size and speed
+of Snake, the expression compiler and its proof: 17 lines against 105).
+
+\emph{Two cycles.} The synchronous block RAM. The cycle table for one load. The cycle model is a
+table with one line per instruction, and \lean{tick\_tick} says that two clock edges do one
+\lean{Isa.step}. The alternatives: one cycle with address forwarding and a write bypass (what
+synthesis does silently for nand2tetris-fpga), and stacks in flip-flops (the J1).
+
+\emph{State outside the circuit.} \lean{Computer.tick f} has no logic. The circuit
+\lean{computer} is combinational. \lean{eval\_computer} is an equation with the cycle function,
+and \lean{run\_computer} follows by induction on the number of instructions. Alternative
+measured: an ideal machine as a second layer (257 against 225 lines).
+
+\emph{A decoder written for the proof.} The table of select codes, the decoder as \lean{select}
+over constants from \lean{decode}, and the numbers (1020 NAND gates, 22 logic cells, against 20
+for a Verilog \lean{case}). The alternatives for the cycle model: five designs, among them the
+instruction set as a table of data (589 against 400 lines).
+
+\emph{The stack premise.} A table of the stack words that each instruction reads, the frame law
+that checks the table, and the premise \lean{StackOk}, which the compiler theorem later
+discharges. Alternatives: an inductive relation, and a partial \lean{step}.
+\end{plan}
+
+% ---------------------------------------------------------------------------------------------
+\section{Meeting the Board}
+\label{sec:board}
+
+\begin{plan}
+(1 page.) \emph{Ports as memory words.} Four words after the data memory. The world writes the
+input word after each instruction, so the theorem holds for every input stream. The program
+sends each bit of the display protocol itself. The transmitter that we did not build: faster,
+but it adds a timing rule that no theorem checks.
+
+\emph{From a Lean value to a bitstream.} One \lean{wire} line per cell. The same value goes to
+the printer, to the test bench (expected values from \lean{eval}), and to the theorems. A proof
+found what a test did not: a wrong offset in the adapter of a port passed 400 test vectors,
+because the expected values came from the same circuit. Mutants: wrong modules that the test
+benches reject.
+\end{plan}
+
+% ---------------------------------------------------------------------------------------------
+\section{Software: a Language, a Compiler, and Snake}
+\label{sec:software}
+
+\begin{plan}
+(2.5 pages. Written for the simple version of the language and the compiler.) The core language
+and its step function; type safety. The compiler as a direct recursion to instructions with
+relative jumps, and its theorem: a forward simulation, with the stack bound computed by the
+compiler. The composition \lean{compile\_computer}. The display library in the source language,
+its specifications against a model of the display, and how the compiler theorem moves them to
+the pins. Snake: the size, the timing, and a photo.
+\end{plan}
+
+% ---------------------------------------------------------------------------------------------
+\section{Evaluation}
+\label{sec:eval}
+
+\begin{plan}
+(1 page.) Table: lines of definitions, proofs, and tests for each layer (the numbers of
+Fig.~\ref{fig:stack} with the tests). Build time. What a proof found that a test did not, and
+what a test found that a proof cannot (a wrong pin). Mutants: each wrong circuit, model, and
+compiler fails at a named theorem.
+\end{plan}
+
+% ---------------------------------------------------------------------------------------------
+\section{Scaling Up}
+\label{sec:scaling}
+
+\begin{plan}
+(0.75 page.) The simple stack against the richer one: what each feature of the language costs in
+lines of proof, and what it gives the game. How the development was done: for each step, LLM
+agents built the alternatives as compiled files, the author selected one after measurement, and
+the kernel checked the result. What worked, what did not, and what the author wrote by hand.
+This section carries the disclosure of the use of LLMs.
+\end{plan}
+\todo[inline]{Before citing work on LLM proofs, read each entry of the last block of
+\texttt{references.bib}. One search found them, and a second search did not find CompCert4Lean.}
+\todo[inline]{State exactly who wrote what. The reference solution was built by LLM agents under
+the design and the review of the author. The own solution of the author in \texttt{lean/} is in
+progress.}
+
+% ---------------------------------------------------------------------------------------------
 \section{Related Work}
 \label{sec:related}
 
-% TODO: obsolete, rewrite
-The closest precedent is the composition of the CakeML compiler with the
-verified Silver processor in HOL4, which was also run on an
-FPGA~\cite{loow2019verified}; our stack is far smaller and in Lean~4, and our
-HDL boundary is weaker, since Lööw et al.\ prove down to the Verilog level and
-Lutsig~\cite{loow2021lutsig} continues to the netlist. Erbsen et
-al.~\cite{erbsen2021integration} verify an embedded system with application,
-drivers, compiler, and a RISC-V core as one Coq object, with a modular proof
-structure that we found confirmed on a smaller scale: the layers here composed
-through the interfaces of Sec
-without changes to earlier proofs.
-Kôika~\cite{bourgeat2020koika} is a rule-based hardware language with a
-verified compiler to RTL in Coq; our circuit language is deliberately minimal
-and the lowering is to a syntax tree with a trusted printer. Among the hardware
-DSLs in functional languages, Hydra~\cite{odonnell-connecting-dots},
-C$\lambda$aSH~\cite{clash-tfpie2014}, Kami~\cite{kami-icfp17}, and Silver
-Oak~\cite{silveroak} shaped the design; nand2coq~\cite{zucker-nand2coq} set out
-to verify the nand2tetris course in Coq and was not completed. On the teaching
-side, the Hitchhiker's Guide to Logical Verification~\cite{hitchhikers2024} is
-the standard Lean~4 course text; our primer differs in its audience (Haskell
-programmers), its target (state machines, machine arithmetic, and refinement
-rather than logic), and its coupling to a hardware and software artifact. The
-verified compiler to a stack machine that ends the primer follows
-\emph{Concrete Semantics}~\cite{nipkow2014concrete}.
-CompCert~\cite{leroy2009compcert} and CakeML~\cite{kumar2014cakeml} are the
-reference points for verified compilation; our compiler is a teaching-sized
-relative with a static frame layout and no optimisation.
-CircuitProver~\cite{yang2026circuitprover} uses LLM agents to prove properties
-of parameterised circuits in Lean~4; it addresses automation, which is not our
-goal, but it is the right reference for the development process we disclose
-above. We found no Lean~4 development that connects a verified compiler, a
-verified processor, and an FPGA deployment. % USER: keep only if the T49 search
-is recorded.
+\paragraph{nand2tetris and its descendants.}
+Our model is the book of Nisan and Schocken~\cite{nisan2021elements} and the course around
+it~\cite{schocken2024nand}. The course material of
+Schr\"oder~\cite{schroeder-nand2tetris-fpga} takes the Hack computer to the board that we use,
+in Verilog, and adds a boot loader, an external memory, and a display with a touch panel.
+Sect.~\ref{sec:machine} compares our machine with Hack on this chip. Several projects set out
+to formalize nand2tetris in a proof assistant, for example
+\emph{nand2coq}~\cite{zucker-nand2coq}. The ones that we found stop at lemmas about gates or at
+an emulator of the instruction set.%
+\todo{Check these repositories again: nand2coq, isabelle-nand2tetris, nicolasmarti/Hardware
+(Why3), and idris-nand2tetris.}
+None of them proves a processor against its instruction set, and none proves a compiler.
+\emph{Project Oberon}~\cite{wirth2013oberon} is our model for the scale: a processor on an FPGA,
+a compiler, and an operating system that one person can understand completely. It has no proofs.
 
-\section{Limitations and Next Steps}
-\label{sec:limits}
+\paragraph{Functional hardware description.}
+The description of circuits as functional programs goes back to
+$\mu$FP~\cite{sheeran1984mufp} and Ruby~\cite{jones1990ruby}, and
+Sheeran~\cite{sheeran2005perfect} tells its history.
+Hydra~\cite{odonnell1988hydra,odonnell2002hydra}, Lava~\cite{bjesse1998lava}, and Kansas
+Lava~\cite{gill2010kansaslava} embed circuit descriptions in Haskell, Clash~\cite{baaij2010clash}
+compiles Haskell itself to circuits, and Chisel~\cite{bachrach2012chisel} embeds them in Scala.
+Our kernel is closest to Lava, which uses monads and type classes to give one circuit description
+several interpretations: simulation, verification, and the generation of a netlist. We keep the
+idea and change the encoding. A circuit is a data structure, a free
+monad~\cite{swierstra2008alacarte}, and each interpretation is a recursion on it, where Lava and
+the tagless-final style~\cite{carette2009tagless} use overloading. The type of a wire is a
+parameter, as the type of a variable is in parametric higher-order abstract
+syntax~\cite{chlipala2008phoas}, so a circuit cannot examine a wire. The monadic bind names each
+wire. Sharing is therefore explicit, and the problem of observable
+sharing~\cite{claessen1999observable,gill2009sharing,kiselyov2011sharing} does not occur. Tempel
+et al.~\cite{tempel2023riscv} use free monads for the same purpose one level higher: one model of
+the RISC-V instruction set with several interpreters.
 
-The theorems bound the time to the outputs of \lean{init} but not of later
-steps; a cost model in the compiler theorem would give one. No theorem decodes
-the pin waveform back to the display writes, or states that the pins are idle
-without a write. The display and touch controllers are assumptions until a
-board test checks them; USER: state the board result here. The text printer,
-the board wrapper, and the FPGA tools are trusted. The source language has no
-references and no recursion; the game fits, with 670 instruction words to
-spare. Class material exists for M0 and M1 only, and no learner has completed
-it, so this paper reports a proposed path and development experience, not
-learning outcomes. The next steps are the board tests, a small structured
-reader review of the primer, and the lessons for M2 and M3.
+In proof assistants, Gordon~\cite{gordon1985hol} verified an $n$-bit ripple-carry adder in
+higher-order logic four decades ago, and our adder is this classic exercise.
+Coquet~\cite{braibant2011coquet} and $\Pi$-Ware~\cite{pizaniflor2018piware} are libraries for
+circuits and their proofs in Coq and in Agda, with proofs for circuits of every size.
+Cava~\cite{silveroak} is a language in the style of Lava in Coq. Fe-Si~\cite{fesi},
+Kami~\cite{kami-icfp17}, and K\^oika~\cite{bourgeat2020koika} are rule-based hardware languages
+with a semantics in Coq, and Fe-Si and K\^oika have verified compilers to circuits. These works
+give more than ours: richer languages, and a verified translation of the hardware. Our kernel
+gives less on purpose. It has one gate, and its semantics is one line.
 
-\paragraph{Artifact.} ZENODO artifact?
+\paragraph{Teaching and play.}
+O'Donnell~\cite{odonnell-connecting-dots,odonnell1995fple} reports on courses that go from
+logic gates and flip-flops to a complete processor in Hydra. The courses have no machine-checked
+proofs and no compiler, and they use simulation by choice. In the course of
+Kuper~\cite{kuper2014sprockell}, students write a compiler for a processor that is specified in
+Haskell. \'Erdi~\cite{erdi2021retroclash} builds retro computers and their games in Clash on
+real FPGAs, without proofs. The Reduceron~\cite{naylor2012reduceron} and the processor of Xie et
+al.~\cite{xie2025combinator} are FPGA processors that are described in Haskell and that run
+functional programs. Our paper is not about a course. Its subject is the design of the stack,
+and whether the material can be taught is future work.
+
+\paragraph{Stack machines.}
+Koopman~\cite{koopman1989stack} surveys stack processors. Our processor keeps the top two words
+of the stack in registers, as the J1~\cite{bowman2010j1} does. The J1 executes an instruction
+in one cycle, because its stacks are register files. Our stack is in a block RAM, which costs
+the second cycle and keeps the stack out of the logic cells. The verification of the
+AAMP5~\cite{srivas1996aamp5} in PVS relates the microcode of a processor with a stack
+architecture to its instruction-level specification, for a subset of the instructions.
+
+\paragraph{Verified stacks.}
+The CLI stack~\cite{bevier1989approach} was the first: a processor, an assembler, and
+compilers, verified in Nqthm, with a later version of the processor fabricated as a
+chip~\cite{brock1997fm9001}. Verisoft~\cite{alkassar2008verisoft} extended the scope to an
+operating system. L\"o\"ow et al.~\cite{loow2019verified} run the CakeML
+compiler~\cite{kumar2014cakeml} on the Silver processor on an FPGA, with proofs in HOL4 down to
+a Verilog syntax tree, and Lutsig~\cite{loow2021lutsig} continues to netlists. Erbsen et
+al.~\cite{erbsen2021integration} verify an embedded system in Coq, from the application through
+a compiler to a RISC-V processor in Kami, and run it on a Lattice FPGA with the synthesis tools
+that we use.
+
+Against these, our stack is smaller in every dimension: a machine with 13 instructions, a
+language with no recursion and no heap, and a compiler with no optimisation, in the tradition
+of the textbook compilers to a stack
+machine~\cite{mccarthy1967correctness,nipkow2014concrete,bahr2015calculating} and far from
+CompCert~\cite{leroy2009compcert}. Our boundary to the hardware description is weaker than that
+of L\"o\"ow et al.: we have no semantics of Verilog, and our printer goes from a list of NAND
+cells to text. Two properties are stronger than the size suggests. The proofs start at single
+gates. And the theorems include progress: \lean{run\_computer} is an equation for every number
+of instructions, and the compiler theorem states that the machine time of the source steps has
+no bound. The end-to-end theorem of Erbsen et al.\ is a safety property of the trace of inputs
+and outputs, and their processor is not guaranteed to execute an
+instruction~\cite{erbsen2021integration}.%
+\todo{Read the passage in Erbsen et al.\ before the submission. The search quoted: the processor
+``is not guaranteed ever to execute an instruction -- we just tested that it does''.}
+
+\paragraph{Lean~4.}
+The standard tool for facts about bit vectors in Lean~\cite{moura2021lean4} is the verified
+bit-blaster \lean{bv\_decide}~\cite{boving2025bvdecide}. We do not use it: our circuit theorems
+are for every width, and we want proofs that a reader can follow. Sparkle~\cite{sparkle-hdl} is
+a hardware description language in Lean~4 in the style of Clash. It generates Verilog, and it
+comes with a RISC-V system on FPGAs and with theorems about its modules.%
+\todo{Read the README of Sparkle again before the submission. The repository dates from January
+2026, and its claims change fast.}
+Graphiti~\cite{herklotz2026graphiti} verifies rewrites of dataflow circuits, and
+CircuitProver~\cite{yang2026circuitprover} uses LLM agents to prove parameterized circuits. We
+found no development in Lean that composes a compiler theorem with a processor theorem down to
+the gates.
+
+% ---------------------------------------------------------------------------------------------
+\section{Conclusion}
+\label{sec:conclusion}
+
+\begin{plan}
+(0.5 page.) The answer to the question of the introduction, with the numbers. Limits: the
+printer and the tools are trusted, there is no timing theorem, and the display is a model.
+Future work: a course with evidence from learners; a verified printer or a link to a verified
+Verilog semantics; a cost model in the compiler theorem.
+\end{plan}
+
+\paragraph{Artifact.}
+\todo[inline]{A Zenodo artifact: the Lean sources, the figures, the bitstream, and the
+instructions to build and flash it.}
 
 \bibliographystyle{splncs04}
 \bibliography{references}

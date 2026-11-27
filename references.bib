@@ -609,6 +609,53 @@
 }
 
 % ---------------------------------------------------------------------------------------------
+% FPGAs, the chip, the board, and the tools. Added on 2026-11-27. The search confirmed the DOI of
+% Kuon et al. and the arXiv record of Shah et al. The data sheet number and its version come from
+% docs/fpga.md of the project.
+
+@article{kuon2008fpga,
+  author  = {Ian Kuon and Russell Tessier and Jonathan Rose},
+  title   = {{FPGA} Architecture: Survey and Challenges},
+  journal = {Foundations and Trends in Electronic Design Automation},
+  volume  = {2},
+  number  = {2},
+  pages   = {135--253},
+  year    = {2008},
+  doi     = {10.1561/1000000005}
+}
+
+@misc{lattice-ice40-ds,
+  author = {{Lattice Semiconductor}},
+  title  = {{iCE40 LP/HX} Family Data Sheet},
+  url    = {https://www.latticesemi.com/view_document?document_id=49312},
+  note   = {FPGA-DS-02029, version 4.3}
+}
+
+% A short paper at FCCM 2019. The search did not confirm the DOI of the FCCM version.
+@misc{shah2019yosys,
+  author        = {David Shah and Eddie Hung and Clifford Wolf and Serge Bazanski and Dan Gisselquist and Miodrag Milanovi{\'c}},
+  title         = {{Yosys+nextpnr}: An Open Source Framework from {Verilog} to Bitstream for Commercial {FPGAs}},
+  year          = {2019},
+  eprint        = {1903.10407},
+  archiveprefix = {arXiv},
+  url           = {https://arxiv.org/abs/1903.10407}
+}
+
+@misc{icestorm,
+  author = {Claire Wolf and Mathias Lasser},
+  title  = {Project {IceStorm}},
+  year   = {2015},
+  url    = {https://prjicestorm.readthedocs.io/}
+}
+
+@misc{olimex-evb,
+  author = {{Olimex}},
+  title  = {{iCE40HX1K-EVB}},
+  url    = {https://www.olimex.com/Products/FPGA/iCE40/iCE40HX1K-EVB/},
+  note   = {Revision B}
+}
+
+% ---------------------------------------------------------------------------------------------
 % Lean 4
 
 @inproceedings{moura2021lean4,
