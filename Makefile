@@ -5,12 +5,16 @@
 DRAWIO ?= drawio
 FIGURES := $(patsubst %.drawio.svg,%.pdf,$(wildcard figures/*.drawio.svg))
 
-.PHONY: pdf figures
+.PHONY: all figures clean
 
-pdf: figures
+all: figures
 	latexmk -pdf -interaction=nonstopmode main.tex
 
 figures: $(FIGURES)
 
 figures/%.pdf: figures/%.drawio.svg
 	$(DRAWIO) -x -f pdf --crop -o $@ $<
+
+clean:
+	latexmk -C main.tex
+	
