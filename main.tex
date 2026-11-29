@@ -424,19 +424,14 @@ gates gave 22\% more cells).
 
 \begin{figure}[tbp]
 \centering
-\includegraphics[width=\textwidth]{figures/architecture.pdf}
-\caption{The computer on the board. The circuit \lean{computer} is a Lean value with its
-proofs, and its gate counts come from \lean{gateCount}. The module \lean{machine} adds the
-registers and the three block RAMs, and \lean{Computer.tick} is its Lean model. The module
-\lean{board} adds the clock, the button synchronizers, and the pins. Each memory gets its
-addresses and its write port from the circuit and returns one word: the instruction \lean{ir},
-the third word of the stack \lean{c}, and the data word \lean{m}. The registers \lean{t} and
-\lean{n} hold the top two words of the stack, and the stack memory holds the others.}
-\label{fig:architecture}
+\includegraphics[width=\textwidth]{figures/datapath.pdf}
+\caption{The computer as a schematic: the CPU, the three memories, and the four port registers.
+Sect.~\ref{sec:schematic} explains the figure.}
+\label{fig:datapath}
 \end{figure}
 
 \begin{plan}
-(3 pages + Fig.~\ref{fig:architecture}. The second core section.)
+(3 pages + Fig.~\ref{fig:datapath}. The second core section.)
 
 \emph{The instruction set.} 13 instruction forms in one 16-bit word, a state of \lean{pc}, a
 stack, and a data memory, and the total function \lean{Isa.step}. Every word decodes. Why not
@@ -447,7 +442,66 @@ of Snake, the expression compiler and its proof: 17 lines against 105).
 table with one line per instruction, and \lean{tick\_tick} says that two clock edges do one
 \lean{Isa.step}. The alternatives: one cycle with address forwarding and a write bypass (what
 synthesis does silently for nand2tetris-fpga), and stacks in flip-flops (the J1).
+\end{plan}
 
+\subsection{The Computer as a Schematic}
+\label{sec:schematic}
+
+Fig.~\ref{fig:datapath} shows the whole computer. The green parts are the 4132 NAND gates of
+the circuit \lean{computer}, and the Lean kernel checks their theorem. The yellow parts are the
+flip-flops and the block RAMs of the Verilog module \lean{machine}. \lean{Computer.tick} is their
+model, and we trust it (Sect.~\ref{sec:trust}). The red wires are control wires.
+
+\emph{Registers.} The CPU has five registers. \lean{pc} holds the address of the instruction.
+\lean{t} and \lean{n} hold the top two words of the stack, and the stack memory holds the other
+words. The stack memory writes \lean{n} at the address \lean{sp}, and it reads the word \lean{c}
+at the address $\lean{sp} - 1$. The fifth register is \lean{phase}.
+
+\emph{The phase.} \lean{phase} is one flip-flop. Its next value is $\neg\lean{phase}$, thus it
+changes at each clock edge. Each instruction has two cycles: the fetch cycle
+($\lean{phase} = 0$) and the execute cycle ($\lean{phase} = 1$). A block RAM gives its read data
+only after a clock edge. The edge at the end of the fetch cycle reads three words: the
+instruction \lean{ir} at \lean{pc}, the stack word \lean{c}, and the data word \lean{m} at the
+address \lean{t}. The execute cycle uses these words. The registers \lean{pc}, \lean{sp},
+\lean{n}, and \lean{t} change only in the execute cycle (the short red arrows). In the circuit,
+one more multiplexer for each register keeps the old value. The computer starts with
+$\lean{phase} = 0$.
+
+\emph{The select codes.} A multiplexer selects the next value of each register. The number at an
+input is its select code. The decoder calculates the codes from \lean{ir}: it gives the row of
+the table \lean{Sel.ofInstr} for the instruction \lean{decode ir}. The table has four columns,
+and a red wire sends each column to its multiplexers.
+\begin{itemize}
+\item \lean{Sel.pc} selects the next \lean{pc}. Code 2 is for \lean{jz}: a small multiplexer
+  selects the jump if \lean{t} is 0 (the wire \lean{Z}).
+\item \lean{Sel.t} selects the next \lean{t}, for example the result of the ALU (code 3).
+\item \lean{Sel.stk} selects the stack change for \lean{sp} and \lean{n}. Code 0 keeps the
+  stack, code 1 adds a word, and code 2 removes a word. Only code 1 writes the stack memory, thus
+  bit 0 of the code is the write enable.
+\item \lean{Sel.dw} controls the data write. Bit 1 selects the address \lean{a}: \lean{n} for
+  \lean{sw}, or the field \lean{ir[11:0]} for \lean{swa}. Bit 0 is the write enable.
+\end{itemize}
+For example, \lean{push k} has the codes $\lean{Sel.t} = 4$ and $\lean{Sel.stk} = 1$. \lean{t}
+gets the constant $k$ from \lean{ir[14:0]}, \lean{n} gets the old \lean{t}, and \lean{sp} gets
+$\lean{sp} + 1$. The stack memory writes the old \lean{n} at the old \lean{sp}. \lean{add} has the
+codes $\lean{Sel.t} = 3$ and $\lean{Sel.stk} = 2$. The ALU gets \lean{n} at its input \lean{a},
+\lean{t} at its input \lean{b}, and the operation from \lean{ir[2:0]}. \lean{t} gets the sum,
+\lean{n} gets \lean{c}, and \lean{sp} gets $\lean{sp} - 1$. The other codes of the two
+instructions are 0: \lean{pc} gets $\lean{pc} + 1$, and no data word changes.
+
+\emph{The write enables.} \lean{stackWe} and \lean{dataWe} are the write enables of the stack
+memory and of the data words. These are the names of the two outputs of the circuit \lean{cpu}.
+Each write enable is an AND gate of \lean{phase} and bit 0 of a code. Thus no memory writes in
+the fetch cycle.
+
+\emph{The data words.} The data words are the RAM and the four port registers \lean{io}. The
+gates of \lean{range} send each access to a part. An address below 1024 goes to the RAM, and
+the addresses 1024 to 1027 go to \lean{io}. A read of a different address gives 0. A read uses
+the address \lean{t}. A write uses the address \lean{a} and the word \lean{t}. At the clock edge
+of each execute cycle, the port register 3 gets \lean{x}, the word of the buttons. The bits of
+the port registers set the pins of the display and the LEDs (Sect.~\ref{sec:board}).
+
+\begin{plan}
 \emph{State outside the circuit.} \lean{Computer.tick f} has no logic. The circuit
 \lean{computer} is combinational. \lean{eval\_computer} is an equation with the cycle function,
 and \lean{run\_computer} follows by induction on the number of instructions. Alternative
