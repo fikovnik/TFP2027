@@ -140,7 +140,7 @@ verified?} By real we mean that it runs on an entry-level FPGA board
 and plays a game. By verified we mean that one theorem relates the
 program to the NAND circuit that we print as Verilog for the FPGA. We
 answer the question with this ongoing project. Satnam Singh's ICFP'25
-keynote~\cite{singh2025keynote} prompted us to describe the hardware in
+keynote prompted us to describe the hardware in
 a functional programming language instead of Verilog.
 
 The project has three parts: the hardware (the ALU, the CPU, the RAM,
@@ -230,16 +230,6 @@ program for the board are in no row.}
 Fig.~\ref{fig:stack} shows the levels of the stack and the theorems
 that connect them. The instruction set is the interface between the
 two halves (Sect.~\ref{sec:isa}).
-% TODO: we should say what is the general idea - what do we want to prove on each level.
-% we do not need to give names of the theorems (if we do then only in parens)
-
-% TODO: not very useful - no one knows what are the four port words.
-% We need to explain in simple terms.
-The hardware proofs end at
-\lean{Ports.step}, the semantics of one instruction with the four port
-words.
-The compiler proof starts there.
-% TODO: what does the compiler proof do?
 
 Fig.~\ref{fig:levels} shows one piece of Snake at four levels. The
 front end translates the source language into a core language in which
@@ -298,57 +288,35 @@ encoding of the machine words.}
 \label{fig:levels}
 \end{figure}
 
-\begin{lstlisting}[language=Lean,float=tbp,frame=tb,
-  caption={The end-to-end theorem, without the casts between bit widths.},label={lst:e2e}]
-theorem end_to_end (P : Program) (p : Asm.Program)
-    -- The only premise: the compiler accepts P and gives the code p.
-    (hc : compile P = .ok p)
-    -- x e is the input word at clock edge e.
-    (x : Nat → Word) :
-    -- M j is the NAND circuit after 2 * j clock edges from the start
-    -- state, read as a state of the instruction set.
-    let M j :=
-      (Computer.run Computer.fn p.rom x Computer.start (2 * j)).abs
-    -- Progress: frame k starts after t k instructions, and t increases.
-    ∃ t : Nat → Nat, (∀ k, t k < t (k + 1)) ∧
-      -- The stack premise of the hardware holds before each instruction.
-      (∀ j, StackOk 255 p.rom dataWords (M j)) ∧
-      -- s is the core program at the start of frame k. Frame i reads
-      -- the input word of the second clock edge of instruction t i.
-      ∀ k, let s := P.state (fun i => x (2 * t i + 1)) k
-        -- The machine is at its frame loop, with the RAM and the port
-        -- writes of the core program.
-        (M (t k)).pc = loopAddr P ∧
-        (∀ a, (M (t k)).ram a = s.mem a) ∧
-        log p.rom M (t k) = s.out
-\end{lstlisting}
+A program in the core language runs a setup part once and then a
+loop body once in each \emph{frame}, and each frame starts with a read
+of the buttons. The program has no input or output instructions. It
+drives the display and reads the buttons through four memory words,
+the \emph{ports}. The visible behaviour of a run is thus the sequence
+of its port writes.
 
-\paragraph{The end-to-end theorem.}
-Listing~\ref{lst:e2e} states it. The compiler rejects a program that can need more than 255 stack
-words or that does not fit into the ROM, so its only premise is a check that runs. In
-\lean{Computer.start}, every register and every RAM word is 0. \lean{Computer.run} applies the
-circuit \lean{Computer.fn} at each edge, and \lean{abs} reads the registers and the block RAMs as
-a state of the instruction set. The sequence \lean{t} makes the theorem a statement about
-progress: without it, the statement would also hold for a machine that stops. Every hardware
-theorem assumes the stack premise (Sect.~\ref{sec:machine}). Here it is a conclusion, so a user
-of the theorem never has to prove it.
+Each solid arrow in Fig.~\ref{fig:stack} is a proof that the lower
+level does what the level above it says. The code that the compiler
+makes, run on the instruction set, does what the core program does: at
+the start of each frame, the RAM holds the memory of the program, and
+the machine has made the same port writes in the same order
+(\lean{compile\_correct}, Sect.~\ref{sec:software}). The cycle model
+describes one clock cycle of the computer on words, with its registers
+and block RAMs. Two of its cycles do one instruction
+(\lean{tick\_tick}), and the NAND circuit computes the same cycle
+(\lean{eval\_computer}, Sect.~\ref{sec:machine}). The arrow
+\lean{follows} is a second theorem: the core program of Snake follows
+the rules of the game (Sect.~\ref{sec:game}).
 
-\paragraph{How the proof works.}
-The two halves of the proof meet at the instruction set. \lean{compile\_correct}
-(Sect.~\ref{sec:software}) is the same statement with \lean{Ports.run}, the instruction set with
-its port words, in place of \lean{M}. \lean{run\_computer} (Sect.~\ref{sec:machine}) states that
-\lean{M j} is \lean{Ports.run} after \lean{j} instructions, if the stack premise holds before each
-of them, and the stack conjunct of \lean{compile\_correct} is exactly this premise. The proof
-therefore rewrites \lean{M} with \lean{run\_computer} and then closes the goal with
-\lean{compile\_correct}, in a few lines. The odd clock edge \lean{2 * t i + 1} comes from this
-step: the instruction set reads one input word for each instruction, and the circuit reads it at
-the second edge of the instruction.
-
-The theorem leaves three things open. It does not say that \lean{t (k + 1)} is the next visit of the frame loop after
-\lean{t k}. It gives the order of the port writes, but not the time between them. And no theorem
-says that an output pin keeps its value for both cycles of an instruction. A second theorem,
-\lean{snake\_computer}, adds the rules of the game (Sect.~\ref{sec:game}).
-Sect.~\ref{sec:trust} lists what the two theorems assume.
+The hardware works only if each instruction finds the stack words
+that it reads, and if the stack never has more than 255 words. The
+compiler proof shows that the compiled code meets this condition, so
+no premise is left between the two halves. Together, the proofs give
+one theorem (Sect.~\ref{sec:e2e}). If the compiler accepts a core
+program, then for every sequence of button presses, the NAND circuit,
+started with every register and every RAM word at 0, reaches the start
+of every frame of the program. At each of these points, its RAM holds
+the memory of the program, and it has made the same port writes.
 
 % ---------------------------------------------------------------------------------------------
 \section{The Instruction Set}
@@ -434,7 +402,8 @@ so the state between two instructions is always a state of the instruction set.
 A field-programmable gate array (FPGA) is a chip whose circuit is chosen after manufacture: a grid
 of small programmable elements and a programmable network of wires between them. A configuration
 file, the \emph{bitstream}, sets each element and each switch. Our chip, the Lattice
-iCE40HX1K~\cite{lattice-ice40-ds}, is a small one. It has 1280 logic cells, and each cell has a
+iCE40HX1K,\footnote{iCE40 LP/HX Family Data Sheet, FPGA-DS-02029-4.3,
+\url{https://www.latticesemi.com/view_document?document_id=49312}.} is a small one. It has 1280 logic cells, and each cell has a
 look-up table (LUT) with four inputs and one flip-flop. A LUT computes any Boolean function of
 four inputs. The chip therefore has no NAND gates: synthesis packs groups of our gates into LUTs.
 The chip also has 16 block RAMs of 4\,kbit. A block RAM is synchronous: it takes an address at a
@@ -444,7 +413,8 @@ an address and use the word at that address in the same cycle. This fact shapes 
 bitstream also holds the initial contents of the block RAMs, so the program is a part of the
 bitstream.
 
-The board, an Olimex iCE40HX1K-EVB~\cite{olimex-evb}, adds a 100\,MHz oscillator, the flash, an
+The board, an Olimex iCE40HX1K-EVB,\footnote{\url{https://www.olimex.com/Products/FPGA/iCE40/iCE40HX1K-EVB/}.}
+adds a 100\,MHz oscillator, the flash, an
 external SRAM that we do not use, and a connector. On the connector we add a colour display of
 $320\times240$ pixels with an ILI9341 controller on a serial (SPI) interface, and four push
 buttons. Kuon et al.~\cite{kuon2008fpga} survey FPGAs. Together, the board, the display, and the
@@ -637,12 +607,15 @@ bound the number of stack words that a code can add, and \lean{compile} rejects 
 can need more than 255. This is how the compiler discharges the stack premise of the hardware.
 
 \paragraph{The proof.}
-\lean{compile\_correct} is the statement of \lean{end\_to\_end} with \lean{Ports.run} in place
-of the circuit. It uses a triple for total correctness: \lean{Spec rom P Q} states that there is a
+\lean{compile\_correct} is about \lean{Ports.run}, the instruction set with its port words, from
+address 0 with an empty stack and a RAM of zeros. For every input stream, the compiled code
+reaches the frame loop at the start of each frame. There, the RAM holds the memory of the core
+program, and the port writes are those of the core program, in the same order. The stack premise
+holds before every instruction of the run. The proof uses a triple for total correctness: \lean{Spec rom P Q} states that there is a
 number \lean{n} such that, for every input stream, every state with \lean{P} reaches a state
 with \lean{Q} after \lean{n} instructions, and each of these instructions has the stack premise.
 The number \lean{n} comes before the input stream, so two triples compose by addition, and the
-times \lean{t k} of the end-to-end theorem come from these numbers. The predicate
+times at which the code reaches the frames come from these numbers. The predicate
 \lean{Is pc st s} relates a machine state to a source state: the program counter, the stack, the
 RAM against the memory of \lean{s}, and the port writes against the port writes of \lean{s}.
 With it, \lean{expr\_correct} states that the code of \lean{e} pushes the value of \lean{e} and
@@ -666,6 +639,64 @@ core program. The program text is connected to the circuit only through a truste
 The display driver is a library in the source language. It starts the display and fills
 rectangles, and it sends each bit of a byte with three port writes:
 \lean{mosi = b; sck = 1; sck = 0}.
+
+% ---------------------------------------------------------------------------------------------
+\section{The End-to-End Theorem}
+\label{sec:e2e}
+
+\begin{lstlisting}[language=Lean,float=tbp,frame=tb,
+  caption={The end-to-end theorem, without the casts between bit widths.},label={lst:e2e}]
+theorem end_to_end (P : Program) (p : Asm.Program)
+    -- The only premise: the compiler accepts P and gives the code p.
+    (hc : compile P = .ok p)
+    -- x e is the input word at clock edge e.
+    (x : Nat → Word) :
+    -- M j is the NAND circuit after 2 * j clock edges from the start
+    -- state, read as a state of the instruction set.
+    let M j :=
+      (Computer.run Computer.fn p.rom x Computer.start (2 * j)).abs
+    -- Progress: frame k starts after t k instructions, and t increases.
+    ∃ t : Nat → Nat, (∀ k, t k < t (k + 1)) ∧
+      -- The stack premise of the hardware holds before each instruction.
+      (∀ j, StackOk 255 p.rom dataWords (M j)) ∧
+      -- s is the core program at the start of frame k. Frame i reads
+      -- the input word of the second clock edge of instruction t i.
+      ∀ k, let s := P.state (fun i => x (2 * t i + 1)) k
+        -- The machine is at its frame loop, with the RAM and the port
+        -- writes of the core program.
+        (M (t k)).pc = loopAddr P ∧
+        (∀ a, (M (t k)).ram a = s.mem a) ∧
+        log p.rom M (t k) = s.out
+\end{lstlisting}
+
+Listing~\ref{lst:e2e} states the theorem that Sect.~\ref{sec:overview} gives in words. The
+compiler rejects a program that can need more than 255 stack
+words or that does not fit into the ROM, so its only premise is a check that runs. In
+\lean{Computer.start}, every register and every RAM word is 0. \lean{Computer.run} applies the
+circuit \lean{Computer.fn} at each edge, and \lean{abs} reads the registers and the block RAMs as
+a state of the instruction set. \lean{loopAddr P} is the address of the frame loop in the ROM,
+and \lean{log p.rom M n} lists the port writes of the first \lean{n} instructions. The sequence
+\lean{t} makes the theorem a statement about
+progress: without it, the statement would also hold for a machine that stops. Every hardware
+theorem assumes the stack premise (Sect.~\ref{sec:machine}). Here it is a conclusion, so a user
+of the theorem never has to prove it.
+
+\paragraph{How the proof works.}
+The two halves of the proof meet at the instruction set. \lean{compile\_correct}
+(Sect.~\ref{sec:software}) is the same statement with \lean{Ports.run}, the instruction set with
+its port words, in place of \lean{M}. \lean{run\_computer} (Sect.~\ref{sec:machine}) states that
+\lean{M j} is \lean{Ports.run} after \lean{j} instructions, if the stack premise holds before each
+of them, and the stack conjunct of \lean{compile\_correct} is exactly this premise. The proof
+therefore rewrites \lean{M} with \lean{run\_computer} and then closes the goal with
+\lean{compile\_correct}, in a few lines. The odd clock edge \lean{2 * t i + 1} comes from this
+step: the instruction set reads one input word for each instruction, and the circuit reads it at
+the second edge of the instruction.
+
+The theorem leaves three things open. It does not say that \lean{t (k + 1)} is the next visit of the frame loop after
+\lean{t k}. It gives the order of the port writes, but not the time between them. And no theorem
+says that an output pin keeps its value for both cycles of an instruction. A second theorem,
+\lean{snake\_computer}, adds the rules of the game (Sect.~\ref{sec:game}).
+Sect.~\ref{sec:trust} lists what the two theorems assume.
 
 % ---------------------------------------------------------------------------------------------
 \section{The Game}
@@ -783,7 +814,7 @@ that we write as text (the registers and the block RAMs, and the board with its 
 its button synchronizers), the ROM contents, and a file with the pins and the clock. Yosys maps
 the memories to block RAMs, the registers to flip-flops, and the gates to LUTs. Nextpnr places
 and routes the cells and stops with an error if a path does not fit into the clock period.
-Icepack writes the bitstream. Every tool is open source~\cite{icestorm,shah2019yosys}, and none is
+Icepack writes the bitstream. Every tool is open source~\cite{shah2019yosys}, and none is
 verified.
 
 \paragraph{Tests for the trusted steps.}
@@ -858,8 +889,7 @@ it~\cite{schocken2024nand}. The course material of
 Schr\"oder~\cite{schroeder-nand2tetris-fpga} takes the Hack computer to the board that we use,
 in Verilog, and adds a boot loader, an external memory, and a display with a touch panel.
 Several projects set out
-to formalize nand2tetris in a proof assistant, for example
-\emph{nand2coq}~\cite{zucker-nand2coq}. The ones that we found stop at lemmas about gates or at
+to formalize nand2tetris in a proof assistant. The ones that we found stop at lemmas about gates or at
 an emulator of the instruction set.%
 \todo{Check these repositories again: nand2coq, isabelle-nand2tetris, nicolasmarti/Hardware
 (Why3), and idris-nand2tetris.}
@@ -910,9 +940,7 @@ gives less on purpose. It has one gate, and its semantics is one line.
 \paragraph{Teaching and play.}
 O'Donnell~\cite{odonnell-connecting-dots,odonnell1995fple} reports on courses that go from
 logic gates and flip-flops to a complete processor in Hydra. The courses have no machine-checked
-proofs and no compiler, and they use simulation by choice. In the course of
-Kuper~\cite{kuper2014sprockell}, students write a compiler for a processor that is specified in
-Haskell. \'Erdi~\cite{erdi2021retroclash} builds retro computers and their games in Clash on
+proofs and no compiler, and they use simulation by choice. \'Erdi~\cite{erdi2021retroclash} builds retro computers and their games in Clash on
 real FPGAs, without proofs. The Reduceron~\cite{naylor2012reduceron} and the processor of Xie et
 al.~\cite{xie2025combinator} are FPGA processors that are described in Haskell and that run
 functional programs. Our paper is not about a course. Its subject is the design of the stack,
