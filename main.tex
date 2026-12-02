@@ -51,7 +51,8 @@
   captionpos=b,
   numberbychapter=false,
   literate={∀}{{$\forall$}}1 {∃}{{$\exists$}}1 {→}{{$\to$}}1 {←}{{$\leftarrow$}}1
-    {∧}{{$\wedge$}}1 {∈}{{$\in$}}1 {·}{{$\cdot$}}1 {×}{{$\times$}}1 {α}{{$\alpha$}}1}
+    {∧}{{$\wedge$}}1 {∈}{{$\in$}}1 {·}{{$\cdot$}}1 {×}{{$\times$}}1 {α}{{$\alpha$}}1
+    {↔}{{$\leftrightarrow$}}1}
 
 % The numbers of lean-snake: code lines, gates, and synthesis results. `make sloc` writes sloc.tex.
 \input{sloc}
@@ -60,7 +61,7 @@
 \setlength{\emergencystretch}{2em}
 
 \newcommand{\lean}[1]{\texttt{#1}}
-% A step number of Fig. 4: a white number on a black disc, as in the figure.
+% A step number of the datapath figure: a white number on a black disc, as in the figure.
 \newcommand{\stepmark}[1]{\tikz[baseline=(s.base)]\node[circle,fill=black,text=white,inner sep=0pt,minimum size=1.15em,font=\scriptsize\bfseries\sffamily](s){#1};}
 
 \newcommand{\Paragraph}[1]{\vspace*{2mm} \noindent \textbf{#1.}}
@@ -164,13 +165,10 @@ running a game of Snake inspired by the Nokia 6110. The computer is a
 NAND gates and proved to implement its instruction set. The game and
 the display library are written in a small imperative language, whose
 compiler proof composes with the processor theorem into one end-to-end
-theorem. The whole development is \SlocTotalLines lines of Lean code:
-\SlocTotalImpl lines of definitions, \SlocTotalTest lines of tests,
-and \SlocTotalProof lines of proofs. Of the proofs, \SlocStackProof
-lines with \SlocStackThms theorems and lemmas verify the hardware and
-the compiler, and \SlocSnakeCorrectProof lines with
-\SlocSnakeCorrectThms theorems and lemmas verify the game
-(Sect.~\ref{sec:game}).
+theorem. In Lean, the hardware takes \SlocHardwareImpl lines of
+definitions and \SlocHardwareProof lines of proofs, and the software,
+without the game, takes \SlocSoftwareImpl lines of definitions and
+\SlocSoftwareProof lines of proofs.
 
 \begin{figure}[tbp]
 \centering
@@ -180,15 +178,14 @@ the compiler, and \SlocSnakeCorrectProof lines with
 \end{figure}
 
 \paragraph{Contributions.}
-This is a project paper. The hardware, \Ie, the instruction set, the
-CPU, and the machine code, is complete. The software is less settled.
-It works end to end, the game runs on the board. We are still
-experimenting with the design of the language and the compiler to make
-the implementation simpler. The least mature part is a second theorem,
-which states that the game follows its rules (Sect.~\ref{sec:game}).
-While the specification is simple, the proof is not and the current
-one was completed using LLM. The paper makes the following
-contributions.
+This paper describes a recently started project. The hardware, \Ie,
+the instruction set, the CPU, and the machine code, is complete. The
+software is less settled. It works, the game runs on the board, but we
+are still experimenting with the design of the source language and the
+compiler to make the implementation simpler. The least mature part is
+the game. While the implementation and specification is simple, the
+proof is not and the current one was completed using LLM. The paper
+makes the following contributions:
 \begin{enumerate}
 \item \emph{A computer from NAND gates to an FPGA, written as functional
   programs.} Every circuit, from one gate to the 16-bit stack
@@ -215,36 +212,399 @@ is necessary. Nor are its design decisions new: stack
 processors~\cite{koopman1989stack,bowman2010j1}, processors that take
 several cycles per instruction, and circuits as Mealy
 machines~\cite{baaij2010clash} are well known.
-The aim of the project is to connect all of this into one stack that
+The aim is to connect all of this into one stack that
 is small enough to understand as a whole so others could use it as a
 starting point for their experiments.
 
 % ---------------------------------------------------------------------------------------------
-\section{The Stack}
-\label{sec:overview}
+\section{The Computer}\label{sec:hardware}
+
+We first fix the two boundaries of the computer, the chip below and the instruction set above.
+We then write circuits as Lean values, join them into a 16-bit stack processor, prove that it
+implements the instruction set, and connect it to a display and buttons.
+
+% ---------------------------------------------------------------------------------------------
+\subsection{Hardware}\label{sec:fpga}
+
+A field-programmable gate array (FPGA)~\cite{kuon2008fpga} is a chip whose circuit is chosen
+after manufacture, by a configuration file called the \emph{bitstream}. Our chip, the Lattice
+iCE40HX1K,\footnote{iCE40 LP/HX Family Data Sheet, FPGA-DS-02029-4.3,
+\url{https://www.latticesemi.com/view_document?document_id=49312}.} is one of the smallest. It sits
+on an Olimex iCE40HX1K-EVB
+board,\footnote{\url{https://www.olimex.com/Products/FPGA/iCE40/iCE40HX1K-EVB/}.} to which we add
+four buttons, next to the two that it has, and a $320\times240$ color display with an ILI9341
+controller on a serial (SPI) interface. Together they cost less than 40\,USD. Everything is open: the board is open-source hardware, and the
+tools from Verilog to the bitstream, Yosys, nextpnr, and Project IceStorm~\cite{shah2019yosys},
+are open-source software.
+
+Two properties of the chip shape the design. It is small, with 1280 logic cells, so a stack of 256
+words cannot live in flip-flops (it would need 4096) and goes into one of its 16 block RAMs of
+4\,kbit. And a block RAM is synchronous: it takes an address at a clock edge and gives the word
+only after that edge, so a circuit cannot compute an address and use its word in the same clock
+cycle.
+
+% ---------------------------------------------------------------------------------------------
+\subsection{The Instruction Set}\label{sec:isa}
+
+\begin{table}[t]
+\caption{The 13 instruction forms and their words. The stack effect shows the top words before and
+after the instruction, with the top word on the right. Each instruction except \lean{jmp},
+\lean{jz}, \lean{call}, and \lean{ret} sets $\lean{pc} := \lean{pc} + 1$.}
+\label{tab:isa}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{9pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Instruction & Word & Effect\\
+\midrule
+\lean{push k} & \lean{1kkk kkkk kkkk kkkk} & \lean{( -{}- k )}\\
+\lean{jmp o} & \lean{0001 oooo oooo oooo} & \lean{pc := pc + o}\\
+\lean{jz o} & \lean{0010 oooo oooo oooo} & \lean{( v -{}- )}, if \lean{v = 0} then \lean{pc := pc + o}\\
+\lean{call a} & \lean{0011 aaaa aaaa aaaa} & \lean{( -{}- pc+1 )}, \lean{pc := a}\\
+\lean{swa p} & \lean{0100 pppp pppp pppp} & \lean{( v -{}- )}, \lean{ram[p] := v}\\
+\midrule
+\lean{add} & \lean{0000 0000 0000 0001} & \lean{( a b -{}- a+b )}\\
+\lean{sub} & \lean{0000 0000 0000 0010} & \lean{( a b -{}- a-b )}\\
+\lean{and} & \lean{0000 0000 0000 0011} & \lean{( a b -{}- a\&b )}, bitwise\\
+\lean{or} & \lean{0000 0000 0000 0100} & \lean{( a b -{}- a|b )}, bitwise\\
+\lean{not} & \lean{0000 0000 0000 0101} & \lean{( b -{}- \textasciitilde b )}, bitwise\\
+\lean{shr} & \lean{0000 0000 0000 0110} & \lean{( b -{}- b>{}>1 )}\\
+\lean{eq} & \lean{0000 0000 0000 0111} & \lean{( a b -{}- a=b )}\\
+\lean{ltu} & \lean{0000 0000 0000 1000} & \lean{( a b -{}- a<b )}\\
+\midrule
+\lean{nop} & \lean{0000 0000 0000 0000} & \\
+\lean{drop} & \lean{0000 0000 0000 1001} & \lean{( b -{}- )}\\
+\lean{dup} & \lean{0000 0000 0000 1010} & \lean{( b -{}- b b )}\\
+\lean{dup2nd} & \lean{0000 0000 0000 1011} & \lean{( a b -{}- a b a )}\\
+\lean{lw} & \lean{0000 0000 0000 1100} & \lean{( p -{}- ram[p] )}\\
+\lean{sw} & \lean{0000 0000 0000 1101} & \lean{( p v -{}- p )}, \lean{ram[p] := v}\\
+\lean{ret} & \lean{0000 0000 0000 1110} & \lean{( r v -{}- v )}, \lean{pc := r}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The instruction set is the contract between the hardware and the compiler: we prove that the
+hardware implements it, and that the compiler is correct against it. We chose a stack machine to
+keep both proofs small. The code of an expression leaves its value on the stack, so the compiler
+allocates no registers. Its proof never has to show that a temporary value leaves the variables
+intact, since the stack and the data memory are separate parts of the state.
+The hardware keeps the top two stack words in registers and decodes no register fields. The price is
+a stack memory with its pointer, more instructions for a simple statement (\lean{x = x + y} takes
+six), and one side condition, with which this section ends.
+
+Table~\ref{tab:isa} lists the 13 instruction forms in three groups. The five forms of the first
+group carry an operand in the word. A \lean{push} has 15 bits for its constant, because the top bit
+marks the form. The jumps \lean{jmp} and \lean{jz} add an offset to \lean{pc}, so a block of code is
+the same at every address, while \lean{call} has the absolute address of a procedure. The store
+\lean{swa} writes to a fixed address, which is the form of every assignment to a variable
+(Sect.~\ref{sec:core}). The second group, \lean{alu op}, gives the eight operations of the ALU,
+which reads the operation from the low three bits of the word. Of these, \lean{add} and \lean{sub}
+wrap modulo $2^{16}$, \lean{shr} shifts in a 0, and \lean{eq} and \lean{ltu} push 1 or 0, where
+\lean{ltu} compares unsigned numbers. The last group holds \lean{nop}, three instructions that
+shuffle the stack, a load and a store at a computed address (\lean{lw} and \lean{sw}), and the
+return from a call (\lean{ret}), which takes the return address from below the result, so the result
+stays on top.
+
+Because the program is in a block RAM, the ROM, an instruction word arrives only one clock edge
+after its address (Sect.~\ref{sec:fpga}). Each instruction therefore takes two clock cycles: one
+sends addresses to the three memories (the ROM, the stack memory, and the RAM), and one uses the
+words that come back. This halves the speed, but it keeps the circuit and its proof simple
+(Sect.~\ref{sec:machine}), and it also shapes the instruction set. Since the memories read before
+the instruction is decoded, the stack memory always returns the third stack word, the one below
+the two registers, and no instruction may make the stack more than one word shorter. This is why
+\lean{sw} keeps its address on the stack, at the cost of a \lean{drop} after a store to a computed
+address.
+
+The semantics of the instruction set is one total function. Every word decodes, an address
+outside the data memory reads 0, and a pop from the empty stack returns 0, so no later statement
+needs an \lean{Option}. Here the semantics and the hardware disagree, at the two ends of the
+stack: for a pop from the empty stack, the hardware returns an old word of a register or of the stack memory, and
+its 8-bit stack pointer cannot count beyond 255 words. The hardware thus implements the
+instruction set only under \emph{the stack condition}: before each instruction, the stack holds
+the words that the instruction reads (the left side of its stack effect in Table~\ref{tab:isa}),
+and after it, at most 255 words. The hardware proof assumes the stack condition, the compiler
+guarantees it (Sect.~\ref{sec:compiler}), and the end-to-end theorem turns it from a premise into a
+conclusion (Sect.~\ref{sec:e2e}).
+
+% ---------------------------------------------------------------------------------------------
+\subsection{Circuits as Functional Programs}\label{sec:circuits}
+
+Between the chip and the instruction set are the circuits. We want one definition of each circuit
+that we prove, count, and print as Verilog, so that the circuit that we prove is the circuit that
+runs. A Lean function on \lean{Bool} is the easiest to prove, but no Lean program can look inside a
+function to count or print its gates. Lava~\cite{bjesse1998lava} instead writes a circuit as a
+function over an abstract type of signals, which simulates the circuit with Boolean signals and
+builds an expression for a printer with symbolic signals. An expression, however, is a tree: a wire
+that feeds two gates appears in it twice, and since no pure function can see that the two copies
+are one wire, the printer repeats the gates behind each shared wire. A netlist with numbered wires
+keeps the sharing, but the join of two netlists shifts the wire numbers of the second one, and
+every lemma about the joined circuit must follow this shift. We chose a free monad over cells
+instead:
+\begin{lstlisting}[language=Lean]
+inductive Cell (V : Type) where
+  | const (b : Bool)
+  | nand (a b : V)
+inductive Circuit (V α : Type) where
+  | ret (a : α)
+  | cell (c : Cell V) (rest : V → Circuit V α)
+def eval : Circuit Bool α → α
+  | ret a => a
+  | cell c rest => eval (rest c.eval)
+theorem eval_bind : (m >>= f).eval = (f m.eval).eval
+\end{lstlisting}
+A circuit is a result, or a cell followed by the rest of the circuit, a function of the output
+wire of the cell. Like a netlist, a circuit is data, but the bind gives each output wire a name, a
+bound Lean variable, so sharing is explicit and a join renumbers nothing. As in Lava, the type
+\lean{V} of the wires is a parameter, so one definition has three uses: with \lean{Bool},
+\lean{eval} simulates the circuit, with \lean{Unit}, a similar fold counts the gates, and with
+\lean{String}, a printer writes Verilog. The three uses agree only if no circuit inspects its
+wires, for example through \lean{[DecidableEq V]}. This \emph{parametricity rule} is the idea
+behind parametric higher-order abstract syntax~\cite{chlipala2008phoas}, but Lean does not check
+it. We keep it by discipline, and it is a part of the trusted base (Sect.~\ref{sec:trust}).
+
+All proofs are about \lean{eval}. The law \lean{eval\_bind}, which we prove once by induction on
+the cells, says that \lean{eval} is a monad morphism into the identity monad: the value of a
+\lean{do} block follows from the values of its parts. We therefore prove each circuit once and use
+the theorem as a rewrite rule in larger circuits, which we never unfold into gates, because the goal
+would double at every shared wire. The gates are proved by truth tables, bitwise circuits on buses
+bit by bit against the bit vectors of the Lean core library, and the ripple-carry adder by the
+induction that its recursion suggests. The ALU uses one adder and a \emph{selector}, a tree of
+multiplexers over a table of circuits. The selector has one law, which returns the leaf at the value
+of the select bus, so the proof that the ALU computes the ALU function of the semantics is a case
+split on the operation with no multiplexer in it. All these theorems hold for every width, so one
+proof serves every bus of the processor, where a bit-blaster~\cite{boving2025bvdecide} would need a
+proof for each width, the unfolded circuit, and an extra axiom.
+
+% ---------------------------------------------------------------------------------------------
+\subsection{The Architecture}\label{sec:machine}
 
 \begin{figure}[tbp]
 \centering
-\includegraphics[width=0.85\textwidth]{figures/stack.pdf}
-\caption{The levels from the game to the chip. Solid arrows are theorems, and dashed arrows are
-trusted steps that tests cover. The brackets give the scope of the two end-to-end theorems. The
-light bracket is the theorem about the game (Sect.~\ref{sec:game}). The columns count lines of
-Lean without comments and blank lines. The column \emph{code} counts definitions, \emph{proof}
-counts theorems and their proofs, and \emph{test} counts examples and \lean{\#guard} checks. The
-test harness and a test
-program for the board are in no row.}
-\label{fig:stack}
+\includegraphics[width=\textwidth]{figures/datapath.pdf}
+\caption{The computer as a schematic: the CPU, the three memories, and the four port registers.
+The numbers mark the steps of one instruction.}
+\label{fig:datapath}
 \end{figure}
 
-Fig.~\ref{fig:stack} shows the levels of the stack and the theorems
-that connect them. The instruction set is the interface between the
-two halves (Sect.~\ref{sec:isa}).
+From these circuits we build the computer of Fig.~\ref{fig:datapath}: \GatesComputer NAND gates in
+green, which we prove, and flip-flops and block RAMs in yellow, which we trust. The processor has
+five registers: the program counter \lean{pc}, the stack pointer \lean{sp}, \lean{phase}, which
+tells the two cycles apart, and the top stack words \lean{t} and \lean{n}. These two hold the
+operands of the ALU, so that the stack memory supplies at most the third word, \lean{c}.
 
-Fig.~\ref{fig:levels} shows one piece of Snake at four levels. The
-front end translates the source language into a core language in which
-each variable is a fixed RAM address. The compiler translates the core
-language into instructions of a stack machine, and each instruction is
-one 16-bit word of the ROM.
+The numbers in the figure follow \lean{add} on a stack with $\lean{c} = 5$, $\lean{n} = 3$, and
+$\lean{t} = 4$. \stepmark{1}~At the edge that ends the fetch cycle, the ROM returns the
+instruction word \lean{ir}, the stack memory returns \lean{c} from the address $\lean{sp}-1$, and
+the data memory returns \lean{m} from the address \lean{t}. \stepmark{2}~The decoder computes four
+select codes. Then \stepmark{3}~the
+code \lean{Sel.pc} selects $\lean{pc}+1$ as the next \lean{pc}, \stepmark{4}~the code
+\lean{Sel.stk} shrinks the stack, so that \lean{sp} becomes $\lean{sp}-1$ and \lean{n} becomes
+$\lean{c} = 5$, and \stepmark{5}~the code \lean{Sel.t} gives \lean{t} the result of the ALU,
+$3 + 4 = 7$. \stepmark{6}~The range logic sends a data address below 1024 to the RAM and the
+addresses 1024 to 1027 to the ports. At the edge that ends the execute cycle, the registers
+change and the memories write.
+
+The circuit thus uses only the words read at the end of a fetch cycle, and the memories write
+only at the end of an execute cycle, so no word that the circuit uses is read at an edge that
+writes. A design with one cycle for each instruction reads, after every push, a word that the same
+edge writes. When we built one, it needed two bypass circuits, a longer critical path, and three
+more invariants in its proof. Ours needs none of these, and its start state, with every register
+at 0, is a fetch cycle, so it needs no reset logic.
+
+We do not write the decoder (step~2) by hand: it is a selector whose constant leaves Lean computes
+from the decoding function and a table, \lean{Sel.ofInstr}, of the select codes of each
+instruction. The encoding thus lives in one place, and the proof for all 65536 words is the law of
+the selector and two small lemmas. These multiplexer trees hold almost a third of the NAND gates of
+the processor, but synthesis removes the gates with constant inputs: on the chip, the decoder takes 22 logic
+cells, two more than a hand-written Verilog \lean{case}. The NAND count is therefore a poor measure of size,
+which lets us write each circuit in the form that is easiest to prove.
+
+The circuit itself has no state, because a flip-flop closes a loop (its input depends on its
+output), which the bind of the free monad cannot express. The flip-flops and the block RAMs
+therefore live outside the circuit, in a small trusted model of a clock edge. This model has no
+logic of its own, and it runs either the circuit or \emph{the cycle model}, a function on words
+with one line for each instruction.
+
+The proof keeps apart gates and time, which are hard to reason about together. First, we prove
+that the circuit computes the cycle model for all values of the registers and of the memory
+outputs. This equation has no clock in it, and a case split on the instruction word proves it with
+the laws of the parts. Second, we prove that, from the start of a fetch cycle, two clock edges of
+the cycle model do one step of the instruction set if the stack condition holds. This statement
+has no gate in it, and a case split on the instruction proves it, with one lemma for a stack that
+grows and one for a stack that shrinks. An induction on the number of instructions joins the two
+parts: from the start state, after $2k$ clock edges, the computer holds the state that the
+instruction set reaches after $k$ instructions, if each of them satisfies the stack condition.
+
+% ---------------------------------------------------------------------------------------------
+\subsection{Input and Output}\label{sec:io}
+
+The computer still has to draw on the display and read the buttons. We added no input or output
+instructions for this, because each would change the semantics, the processor, and their proofs.
+Instead, the four data words after the RAM are \emph{ports}: three outputs whose bits drive the
+pins of the display and of two LEDs, and one input with the state of the buttons. A store to an
+output port is a \emph{port write}. The instruction set with ports is thus the plain one with 1028
+data words, where the environment writes the buttons into the input port after each step.
+
+The program sends each bit to the display itself, by writing a data port and pulsing a clock
+port. A transmitter in hardware would be several times faster, but it would work in the
+background, and a program that wrote the next byte too early would still be a correct program of
+the instruction set. We prefer that the work of an instruction ends with the instruction, so the
+state between two instructions is always a state of the instruction set.
+
+The hardware proof also covers the ports: after $2k$ clock edges, the port registers hold the
+ports of the instruction-set state after $k$ instructions, and a fetch edge never changes them, so
+an output pin is stable during both cycles of an instruction. The visible behavior of a run is thus
+the sequence of its port writes (Sect.~\ref{sec:e2e}), and the display itself and the real time
+between two port writes are outside the proofs. In short, the circuit of NAND gates runs the
+program as the instruction set says if every instruction satisfies the stack condition, and
+Sect.~\ref{sec:software} builds a compiler whose code always does.
+
+% ---------------------------------------------------------------------------------------------
+\section{The Software}\label{sec:software}
+
+The software has two languages, because the compiler proof wants a small language whose meaning
+is a total function, while the programmer wants names, functions with parameters, and arrays. We
+prove the compiler correct for the \emph{core language} and write the games in the \emph{source
+language}, which the \emph{front end}, a parser and a lowering function, translates into the core
+language.
+
+\begin{figure}[tbp]
+\centering
+\newcommand{\kw}[1]{\texttt{#1}}
+\begin{minipage}[b]{0.46\textwidth}
+\footnotesize
+$
+\begin{array}{@{}r@{\;}c@{\;}l@{}}
+e & ::= & k \mid m[a] \mid m[e] \mid e \oplus e \mid \ominus e\\
+s & ::= & \kw{skip} \mid m[a] = e \mid m[e] = e \mid p = e\\
+  & \mid & s;\,s \mid \kw{if}~e\kw{:}~s~\kw{else:}~s\\
+  & \mid & \kw{rep}~e\kw{:}~s \mid \kw{call}~f\\
+P & ::= & \kw{proc}~0\kw{:}~s~\ldots~\kw{proc}~n\kw{:}~s\\
+  &     & \kw{setup:}~s~~\kw{key:}~m[a]~~\kw{loop:}~s
+\end{array}
+$
+\caption{The core language. Here $k < 2^{15}$, $a < 1024$, $p$ is \lean{ctl}, \lean{mosi}, or
+\lean{sck}, $\oplus$ is $+$, $-$, $\&$, $|$, $==$, or the unsigned $<$, and $\ominus$ is
+${\sim}$, \lean{>{}>~1}, or \lean{<{}<~1}.}
+\label{fig:core}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.51\textwidth}
+\footnotesize
+$
+\begin{array}{@{}r@{\;}c@{\;}l@{}}
+e & ::= & n \mid x \mid x[e] \mid {!}e \mid {\sim}e \mid e \odot e\\
+r & ::= & e \mid f(e, \ldots)\\
+s & ::= & \kw{var}~x = r \mid x = r \mid x[e] = r \mid f(e, \ldots)\\
+  & \mid & \kw{if}~e\kw{:}~b~[\kw{else:}~b] \mid \kw{for}~x < e\kw{:}~b \mid \kw{skip}\\
+d & ::= & \kw{const}~x = e \mid \kw{var}~x \mid \kw{var}~x[e]\\
+  & \mid & \kw{fun}~f(x, \ldots)\kw{:}~b~[\kw{return}~e]
+\end{array}
+$
+\caption{The source language. A block $b$ is a list of statements, indented as in Python, a
+program is a list of declarations $d$, and $\odot$ is one of \lean{+ - * \& | <{}< >{}> == != <
+<= > >= \&\& ||}. Products and shift amounts must be constants. Start values of global variables
+are not shown.}
+\label{fig:lang}
+\end{minipage}
+\end{figure}
+
+\subsection{The Core Language}\label{sec:core}
+
+Fig.~\ref{fig:core} gives the core language. It has one type, the 16-bit word, and its operators are
+those of the ALU, plus a shift to the left. A variable is a fixed RAM address $m[a]$, so the state
+of a program is the memory and the list of its port writes. An array access $m[e]$ takes its address
+modulo 1024, so no access can fail.
+
+Two rules make every statement stop: the loop \lean{rep} evaluates its count once, and a
+procedure can call only the procedures before it. The meaning of a statement is thus a function
+from states to states, by structural recursion. We rejected a \lean{while} loop, because its
+meaning needs a step relation or a counter of steps (\emph{fuel}), and every theorem must then
+also show that the program stops. The cost of these rules falls on the programs: a search needs a
+bound, and an index out of range wraps around, so a game proof must show that its indices stay in
+range.
+
+A game, however, runs forever. We follow the model of an Arduino sketch: a program has a statement
+\lean{setup}, which runs once, and a statement \lean{loop}, which runs without end. One iteration
+of this main loop is a \emph{frame}, which starts by writing the buttons into the variable
+\lean{key}. The only loop without a bound is thus in the structure of the program, not in the
+language. Given one button word for each frame, the state at the start of frame $k$ is defined by
+recursion on $k$, so a theorem about a run that never ends quantifies over all $k$, with no fuel,
+no relation, and no coinduction. A program reads the buttons only once in each frame, because no
+expression can read the input port: the environment writes it after every instruction, and such a
+read would depend on the number of instructions before it. We prove no property of the language itself: its semantics is a specification, short enough to read
+in full. The only theorems about it are a few general rules for reasoning about programs, which the
+game proofs use (Sect.~\ref{sec:game}).
+
+\subsection{The Compiler}\label{sec:compiler}
+
+The compiler is one recursion on the syntax: the code of an expression pushes its value, and the
+code of a statement leaves the stack as it was. These are the two cases with jumps, without the casts between bit widths, where
+\lean{ca} and \lean{cb} are the code of \lean{a} and \lean{b}:
+\begin{lstlisting}[language=Lean]
+  | .ite c a b => expr c ++ [.jz (ca.length + 2)] ++ ca
+                    ++ [.jmp (cb.length + 1)] ++ cb
+  | .rep n b => expr n ++ [.dup, .jz (cb.length + 4), .push 1, .alu .sub]
+                  ++ cb ++ [.jmp (-(cb.length + 4)), .drop]
+\end{lstlisting}
+Since jumps are relative, each offset is a length of code. In an \lean{if}, the \lean{jz} skips
+the code of \lean{a} and the \lean{jmp} after it if the condition is 0, and that \lean{jmp} skips
+the code of \lean{b}. A loop keeps its counter on the stack, and each turn copies it, leaves the
+loop if it is 0, decrements it, and runs the body. A program ends with the \emph{frame loop}, which
+stores the input port in \lean{key}, runs \lean{loop}, and jumps back.
+
+The compiler also pays for the stack condition of Sect.~\ref{sec:isa}. Its first half holds by
+construction: the code of an expression or a statement pops only words that it pushed, and a return finds
+the address that its call pushed, so every instruction has on the stack the words that it reads. For the second half, the limit of 255 words, two functions bound
+the number of words that a piece of code adds to the stack. The compiler rejects a program whose
+bound is too large, or whose code does not fit the ROM.
+
+\paragraph{The theorem.}
+The compiled code runs on the instruction set from address 0, with an empty stack and a RAM of
+zeros, and the environment writes a button word after each instruction. If the compiler accepts a
+core program $P$, then for every sequence of button words there are times $t_0 < t_1 < \cdots$,
+counted in instructions, with three properties. First, the stack condition holds before every
+instruction. Second, the machine is at the start of the frame loop exactly at the times $t_k$.
+Third, at time $t_k$, the RAM below address 1024 equals the memory of $P$ at the start of frame
+$k$, and the machine has made the same port writes as $P$, in the same order. Here frame $k$ of
+$P$ reads the buttons of time $t_k$.
+
+The proof uses Hoare triples for total correctness over the machine code. An assertion fixes the
+program counter and the exact stack, and it says that the RAM below 1024 and the port writes
+match the source. Since the code is fixed in the ROM and an assertion fixes the program counter, a triple needs only
+its two assertions: $\{A\}\,\{B\}$ says that for some $n$ and every input sequence, the
+machine goes from each state with $A$ to a state with $B$ in exactly $n$ instructions, each
+satisfying the stack condition. As $n$ does not depend on the input,
+triples compose by adding their counts.
+
+The code of an expression then goes from a stack $\mathit{st}$ to its value on top of
+$\mathit{st}$, and the code of a statement from $\mathit{st}$ to $\mathit{st}$ with the new source
+state. Both are inductions on the syntax, and each case composes one lemma for each instruction of
+its code. An induction on the frames gives the times $t_k$, and since the triples also say that no
+instruction they run is at the start of the frame loop, the machine is there exactly at these
+times. The proof is short, \SlocCompilerProof lines, for the reason that made us choose a stack
+machine (Sect.~\ref{sec:isa}): the temporaries live on the stack, apart from the variables in the
+RAM.
+
+\subsection{The Source Language}\label{sec:lang}
+
+The games are written in a source language (Fig.~\ref{fig:lang}) with names, constants, arrays,
+\lean{for} loops, more operators, and functions with parameters and a result. The lowering gives
+each variable, parameter, and function result its own RAM address, so a function cannot call
+itself. It turns a constant
+expression into a literal, an array access into an access at a computed address, and a \lean{for}
+loop into a \lean{rep}. A call writes the arguments to the addresses of the parameters and calls a
+procedure. The display library is written in this language too.
+
+The front end is not proved and is in the trusted base (Sect.~\ref{sec:trust}). The source
+language has no semantics of its own to prove the lowering against, because the lowering defines
+it, and the parser is a \lean{partial} function, which the kernel cannot evaluate. All theorems,
+also those about the games, are therefore about the core program
+that the front end produces, and a mistake in the front end would give a correct compilation of a
+wrong program. Tests compare the results of small programs with values written by hand and with
+the machine code.
+
+\subsection{Summary}\label{sec:levels}
 
 \begin{figure}[tbp]
 \centering
@@ -288,483 +648,212 @@ proc 10:
 ...
 \end{lstlisting}
 \end{minipage}
-\caption{Example of the game code at four levels. The front end of the
-source language gives each parameter and local variable its own RAM address
-(\lean{c} at 549, \lean{d} at 550, \lean{n} at 552) and replaces the
-constant \lean{UP} by 0. The code starts at ROM address 380, and jump
-offsets are relative to the jump. Table~\ref{tab:isa} gives the
-encoding of the machine words.}
+\caption{The same lines of Snake at four levels. The assembly shows the ROM address of each
+instruction, and Table~\ref{tab:isa} gives the encoding of the machine words.}
 \label{fig:levels}
 \end{figure}
 
-A program in the core language runs a setup part once. Then it runs a
-loop body once in each \emph{frame}. Each frame starts with a read of
-the buttons. The program has no input or output instructions. It
-drives the display and reads the buttons through four memory words,
-the \emph{ports}. The visible behavior of a run is thus the sequence
-of its port writes.
-
-Each solid arrow in Fig.~\ref{fig:stack} is a proof that the lower
-level does what the level above it says. The code that the compiler
-makes, run on the instruction set, does what the core program does
-(\lean{compile\_correct}, Sect.~\ref{sec:software}). At the start of
-each frame, the RAM holds the memory of the program. The machine also
-made the same port writes in the same order.
-
-The cycle model
-describes one clock cycle of the computer on words, with its registers
-and block RAMs. Two of its cycles do one instruction
-(\lean{tick\_tick}), and the NAND circuit computes the same cycle
-(\lean{eval\_computer}, Sect.~\ref{sec:machine}). The arrow
-\lean{follows} is a second theorem: the core program of Snake follows
-the rules of the game (Sect.~\ref{sec:game}).
-
-The hardware works only if each instruction finds the stack words
-that it reads, and if the stack never has more than 255 words. The
-compiler proof shows that the compiled code meets this condition, so
-no premise is left between the two halves. Together, the proofs give
-one theorem (Sect.~\ref{sec:e2e}). The NAND circuit starts with every
-register and every RAM word at 0. If the compiler accepts a core
-program, then for every sequence of button presses, the circuit
-reaches the start of every frame of the program. At each of these
-points, its RAM holds the memory of the program, and it made the same
-port writes.
+Fig.~\ref{fig:levels} follows a few lines of Snake through the levels. The front end gives the
+parameters \lean{c} and \lean{d} and the local variable \lean{n} of the function \lean{next} the
+RAM addresses 549, 550, and 552, replaces the constant \lean{UP} by 0, and makes the function
+procedure 10. The compiler turns each read of a variable into a push of its address and an
+\lean{lw}, and each assignment into a \lean{swa}. Each instruction is one word of the ROM, from
+address 380 on. Section~\ref{sec:stack} joins the compiler theorem to the hardware theorem, down to
+the NAND circuit that runs these words.
 
 % ---------------------------------------------------------------------------------------------
-\section{The Instruction Set}
-\label{sec:isa}
+\section{The Stack}\label{sec:stack}
+
+Sections~\ref{sec:hardware} and~\ref{sec:software} built the two halves of the stack, and each half
+ends in a theorem about the instruction set. Fig.~\ref{fig:stack} shows how they fit together, with
+one level in each row. A solid arrow is a theorem that the Lean kernel checks: the lower level does
+what the level above it says. A dashed arrow is a trusted step, which tests cover where the figure says so. The bracket marks the scope of the end-to-end theorem, from the core language to the
+circuit of NAND gates.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.62\textwidth]{figures/stack.pdf}
+\caption{The levels of the stack. The columns count lines of Lean, without comments and blank
+lines, in definitions, in theorems with their proofs, and in tests. A number beside an arrow counts
+the translation of the arrow, and the compiler counts include the assembler and the end-to-end
+theorem. The games and their lemmas, the test harness, and a test program for the board are in no
+row.}
+\label{fig:stack}
+\end{figure}
+
+% ---------------------------------------------------------------------------------------------
+\subsection{The End-to-End Theorem}\label{sec:e2e}
+
+\begin{lstlisting}[language=Lean,float=tbp,frame=tb,label={lst:e2e},
+  caption={The end-to-end theorem, simplified: without the casts between bit widths and one size
+  argument, and with the stack condition as a separate last conjunct.}]
+theorem end_to_end (P : Program) (p : Asm.Program)
+    (hc : compile P = .ok p)   -- the only premise
+    (x : Nat → Word)           -- the buttons at each clock edge
+    (ir c m : Word) :          -- the read latches at power-on
+    let C := Computer.run Computer.fn p.rom x { start with ir, c, m }
+    let M j := (C (2 * j)).abs -- the state after j instructions
+    -- the output ports at every clock edge
+    (∀ e q, (C e).io q = portVal (log p.rom M (e / 2)) q) ∧
+    -- frame k starts after t k instructions
+    ∃ t : Nat → Nat, (∀ k, t k < t (k + 1)) ∧
+      (∀ j, (M j).pc = loopAddr P ↔ ∃ k, j = t k) ∧
+      (∀ k, let s := P.state (fun i => x (2 * t i + 1)) k
+        (∀ a, (M (t k)).ram a = s.mem a) ∧ log p.rom M (t k) = s.out) ∧
+      (∀ j, StackOk 255 p.rom (M j))   -- the stack condition
+\end{lstlisting}
+
+Listing~\ref{lst:e2e} states the theorem that the Introduction promised. Its single premise is that
+the compiler accepts the core program \lean{P}, which it does only if the program fits the ROM and
+never needs more than 255 stack words (Sect.~\ref{sec:compiler}), so the premise is a check that
+runs. The inputs are arbitrary: the buttons \lean{x e} at each clock edge \lean{e}, and the read
+latches \lean{ir}, \lean{c}, and \lean{m} of the memories, which the chip leaves undefined at
+power-on. The run \lean{C} applies the NAND circuit at every clock
+edge, from the power-on state, and \lean{M j} reads it after $j$ instructions as a state of the
+instruction set.
+
+The conclusion has four parts. First, at every clock edge each output port holds the last value
+written to it, so a pin changes only when the program writes its port (Sect.~\ref{sec:io}).
+Second, frame $k$ starts after \lean{t k} instructions, the times increase, and the machine is at
+the start of the frame loop exactly at these times, so \lean{t (k + 1)} is the next visit after
+\lean{t k}. This makes the theorem a statement about progress, which a machine that stops cannot
+satisfy. Third, at time \lean{t k} the RAM holds the memory of the core program at the start of
+frame $k$, and the port writes are those of the program, in the same order. Frame $i$ reads the
+input \mbox{\lean{x (2 * t i + 1)}}, the word that the circuit copies into the input port at the
+second clock edge of instruction \lean{t i}, the first instruction of the frame. Fourth, the stack
+condition holds before every instruction: the premise of the hardware theorem has become a
+conclusion, and a user never has to prove it.
+
+The proof is short because the two halves meet at the instruction set. The compiler theorem
+states the same conclusion for the run of the instruction set, and its
+stack condition is the premise with which the hardware theorem (Sect.~\ref{sec:machine}) shows that
+\lean{M} is that run. Three small facts complete the proof. The power-on state reads as the start state of the instruction
+set whatever the latches hold, and they do not affect the run, because the first cycle is a fetch
+cycle, which does not use them. A
+fetch edge does not change the ports. And on the instruction set, each port holds the value of the
+last write to it. The statement and the proof
+take \SlocMainProof lines.
+
+The theorem is built to be used. For a concrete program, evaluation discharges the premise, and as
+the theorem hides everything below the core language, a game proof shows a property of the program
+memory at each frame start and gets it for the RAM of the circuit (Sect.~\ref{sec:game}). The
+theorem says nothing, however, about the time between two port writes, and the front end, the
+Verilog, the timing of the chip, and the picture on the display are outside it.
+
+% ---------------------------------------------------------------------------------------------
+\subsection{From Lean to the Board}\label{sec:board}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/pipeline.pdf}
+\caption{From Lean to the board. The target \lean{make computer} prints the files and runs
+synthesis, placement, and routing once, \lean{make game GAME=snake} puts the words of a game into
+the routed design and packs the bitstream, and \lean{make flash-game GAME=snake} writes it to the
+flash.}
+\label{fig:pipeline}
+\end{figure}
+
+After Lean has checked the proofs, a Lean program prints the design (Fig.~\ref{fig:pipeline}). The
+circuit becomes structural Verilog, one line per cell, so the printed module is the proved
+circuit (Sect.~\ref{sec:circuits}). The printer takes one input bus and one output bus, so a
+wrapper packs the computer circuit into them. We prove that the wrapper computes the cycle model
+with the bit positions that the Verilog module \lean{machine} reads, so a wrong offset makes the
+proof fail. We write two modules by hand: \lean{machine} holds the registers and the block RAMs,
+and the top module \lean{board} holds the clock divider, the start delay, and the button inputs.
+
+A game changes only the ROM words, so we build in two parts. The target \lean{make computer} runs
+synthesis~\cite{shah2019yosys}, placement, and routing once, with random words in the ROM. Then
+\lean{make game} finds these words in the routed design with icebram and replaces them with those
+of a game, in less than a second. Every game therefore runs on the identical circuit, and one timing check
+and one count of resources (Table~\ref{tab:used}) hold for all of them.
+
+Test benches cover the printer and the two text modules. Icarus Verilog simulates the printed
+files against values from Lean: the ALU circuit on 400 inputs, the cycle model after each clock
+edge of a test program, and, for the whole board, the bytes that a Lean run of Snake on a small field sends
+to the display. Since these values come from the Lean model, a test cannot find an error that the Verilog
+shares with it.
+
+The chip has no PLL in the package of the board, so the board module divides the 100\,MHz
+oscillator by four. At 25\,MHz and two cycles per instruction, the computer runs 12.5 million
+instructions per second. The place-and-route tool computes that the longest path allows
+\FpgaMHz{}\,MHz, a margin of more than two, and stops with an error if a path does not fit the
+clock. This check, not a theorem, covers the timing. After configuration, the board module
+holds the clock at 0 for 41\,$\mu$s, because the block RAMs return wrong words for a short
+time.\footnote{\url{https://github.com/YosysHQ/icestorm/issues/76}.} A reset input would do the
+same but would change the circuit and its proofs.
 
 \begin{table}[tbp]
-\caption{The 13 instruction forms and their words: five forms with a field, the form
-\lean{alu op} with its eight operations, and seven other operations. The stack effect shows the
-top words before and after the instruction, with the top word on the right. Each instruction
-except \lean{jmp}, \lean{jz}, \lean{call}, and \lean{ret} sets $\lean{pc} := \lean{pc} + 1$.
-\lean{add} and \lean{sub} wrap modulo $2^{16}$, \lean{shr} shifts in a 0, and \lean{eq} and
-\lean{ltu} push 1 or 0, where \lean{ltu} compares unsigned numbers.}
-\label{tab:isa}
+\caption{The part of the chip that the computer uses, after \lean{make computer}. Every game runs
+on this routed design, and only the last row depends on the program.}
+\label{tab:used}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{9pt}
-\begin{tabular}{@{}lll@{}}
+\begin{tabular}{@{}l@{\quad}r@{\quad}r@{\quad}l@{}}
 \toprule
-Instruction & Word & Effect\\
+Resource & Chip & Used & Note\\
 \midrule
-\lean{push k} & \lean{1kkk kkkk kkkk kkkk} & \lean{( -{}- k )}\\
-\lean{jmp o} & \lean{0001 oooo oooo oooo} & \lean{pc := pc + o}\\
-\lean{jz o} & \lean{0010 oooo oooo oooo} & \lean{( v -{}- )}, if \lean{v = 0} then \lean{pc := pc + o}\\
-\lean{call a} & \lean{0011 aaaa aaaa aaaa} & \lean{( -{}- pc+1 )}, \lean{pc := a}\\
-\lean{swa p} & \lean{0100 pppp pppp pppp} & \lean{( v -{}- )}, \lean{ram[p] := v}\\
+Logic cells & 1280 & \FpgaCells & \FpgaLuts LUTs, \FpgaCarries carry units\\
+Flip-flops & 1280 & \FpgaFlipFlops & \\
+Block RAMs of 4\,kbit & 16 & \FpgaRams & ROM 8, stack 1, data 4\\
+Pins & 72 & \FpgaPins & clock 1, display 4, LEDs 2, buttons 6\\
+Clock (MHz) & 100 & 25 & the longest path allows \FpgaMHz\\
 \midrule
-\lean{add} & \lean{0000 0000 0000 0001} & \lean{( a b -{}- a+b )}\\
-\lean{sub} & \lean{0000 0000 0000 0010} & \lean{( a b -{}- a-b )}\\
-\lean{and} & \lean{0000 0000 0000 0011} & \lean{( a b -{}- a\&b )}, bitwise\\
-\lean{or} & \lean{0000 0000 0000 0100} & \lean{( a b -{}- a|b )}, bitwise\\
-\lean{not} & \lean{0000 0000 0000 0101} & \lean{( b -{}- \textasciitilde b )}, bitwise\\
-\lean{shr} & \lean{0000 0000 0000 0110} & \lean{( b -{}- b>{}>1 )}\\
-\lean{eq} & \lean{0000 0000 0000 0111} & \lean{( a b -{}- a=b )}\\
-\lean{ltu} & \lean{0000 0000 0000 1000} & \lean{( a b -{}- a<b )}\\
-\midrule
-\lean{nop} & \lean{0000 0000 0000 0000} & \\
-\lean{drop} & \lean{0000 0000 0000 1001} & \lean{( b -{}- )}\\
-\lean{dup} & \lean{0000 0000 0000 1010} & \lean{( b -{}- b b )}\\
-\lean{dup2nd} & \lean{0000 0000 0000 1011} & \lean{( a b -{}- a b a )}\\
-\lean{lw} & \lean{0000 0000 0000 1100} & \lean{( p -{}- ram[p] )}\\
-\lean{sw} & \lean{0000 0000 0000 1101} & \lean{( p v -{}- p )}, \lean{ram[p] := v}\\
-\lean{ret} & \lean{0000 0000 0000 1110} & \lean{( r v -{}- v )}, \lean{pc := r}\\
+NAND gates in Lean & & \GatesComputer & ALU \GatesAlu, CPU \GatesCpu\\
+Program words & 2048 & \RomWords & Snake with the library (Pong \RomWordsPong)\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The instruction set is the interface of the two halves: the hardware is proved to implement it,
-and the compiler is proved against it. It is a stack machine with 16-bit words and 12-bit program
-addresses. The instruction set with its encoding and its ports is \SlocIsaImpl lines of Lean.
+% ---------------------------------------------------------------------------------------------
+\subsection{The Trusted Base}\label{sec:trust}
 
-Table~\ref{tab:isa} lists the 13 instruction forms. Each form is one word. Bit 15 selects
-\lean{push} with a 15-bit constant. Otherwise, bits 15 to 12 give the kind, and bits 11 to 0 give
-the field. The kind 0 is an operation in bits 3 to 0. The theorem \lean{decode\_encode} states
-that \lean{decode} inverts \lean{encode}, and \lean{simp} uses it to decode the words of a known
-program.
+The theorems assume four kinds of things, which we trust for four reasons.
+\begin{enumerate}
+\item \emph{Specifications}, because they define what correct means: the semantics of the
+  instruction set and of the core language, and the definitions in Listing~\ref{lst:e2e}, such as
+  \lean{abs} and \lean{log}.
+\item \emph{Models of the physical parts}, because the proofs stop there: the NAND cell, the
+  flip-flop, the block RAM, and the power-on state.
+\item \emph{What we have not proved yet}, but check in another way: the front end, the printer,
+  and the two text modules by tests (only the wrapper of the printed circuit is proved), and the
+  parametricity rule of Sect.~\ref{sec:circuits} by discipline.
+\item \emph{Tools and hardware}, because their proof is a project of its own: the Lean kernel,
+  the Lean compiler, which runs the printer and some checks of the games, the synthesis tools, the
+  chip with its timing, the display, and the buttons.
+\end{enumerate}
+The proofs stop at these models, a NAND cell and a clock edge that updates the flip-flops and the
+block RAMs, because everything above them is a pure function that Lean states directly. Below them,
+a proof would need a semantics of Verilog and of synthesis, as in the work of
+L\"o\"ow et al.~\cite{loow2019verified,loow2021lutsig}, and a model of a chip whose bitstream format
+is known only from reverse engineering.
 
-The state is a program counter, a stack, and a data memory. \lean{Isa.step} has one line for each
-form. It is total: every word decodes, a reserved code is \lean{nop}, and a pop of the empty stack
-gives 0. An address outside the data words reads 0 and ignores a write.
-
-A stack machine keeps both halves small. The compiler needs no register allocation, because the
-code of an expression leaves its value on the stack. The hardware keeps only the top two words in
-registers.
-
-One rule shapes the set: no instruction makes the stack more than one word shorter. The hardware
-thus reads at most one word of the stack memory for each instruction
-(Sect.~\ref{sec:machine}). The rule costs one instruction for each store to a computed address:
-\lean{sw} keeps the address on the stack, and a \lean{drop} removes it.
-
-\paragraph{Ports.}
-The instruction set has no input or output instructions. Four data words after the 1024 words of
-the RAM are port registers: three outputs (the control lines of the display and the LEDs, the
-data bit of the serial line, and its clock) and one input (the buttons). \lean{Ports.step} is
-\lean{Isa.step} with 1028 data words, after which the world writes the input word.
-
-The program sends each bit to the display with instructions. A transmitter in hardware would be
-faster. But then a program must not write a byte before the previous byte is out, and no theorem
-checks such a timing rule. In our design, the work of an instruction is complete when the
-instruction is complete. Thus, the state between two instructions is always a state of the
-instruction set.
+This trusted base is a trade-off, and we still experiment with it. Our aim is that what a person
+must read and believe (the specifications, the statements of the theorems, and the models of the
+gate, the flip-flop, and the block RAM) stays small enough to fit in one's head. For example,
+the instruction set is defined in \SlocIsaImpl lines, and the core language, with a printer, in
+\SlocCoreLangImpl. An AI assistant is good at writing proofs, but long machine-written proofs
+are overwhelming, and one gets lost in them. Since the kernel checks the proofs anyway, the short
+statements that a person writes and reads are what matters.
 
 % ---------------------------------------------------------------------------------------------
-\section{Computer}
-\label{sec:hardware}
+\section{The Game}\label{sec:game}
 
-\subsection{Hardware}
-\label{sec:fpga}
-
-A field-programmable gate array (FPGA) is a chip with a circuit that is chosen after manufacture.
-It is a grid of small programmable elements with a programmable network of wires between them. A
-configuration file, the \emph{bitstream}, sets each element and each switch.
-
-Our chip, the Lattice
-iCE40HX1K,\footnote{iCE40 LP/HX Family Data Sheet, FPGA-DS-02029-4.3,
-\url{https://www.latticesemi.com/view_document?document_id=49312}.} is a small one. It has 1280 logic cells, and each cell has a
-look-up table (LUT) with four inputs and one flip-flop. A LUT computes any Boolean function of
-four inputs. The chip thus has no NAND gates: synthesis packs groups of our gates into LUTs.
-
-The chip also has 16 block RAMs of 4\,kbit. A block RAM is synchronous: it takes an address at a
-clock edge, and the word is available only after that edge. A circuit thus cannot compute
-an address and use the word at that address in the same cycle. This fact shapes our processor
-(Sect.~\ref{sec:machine}). At power-on, the chip loads the bitstream from a flash memory. The
-bitstream also holds the initial contents of the block RAMs, so the program is a part of the
-bitstream.
-
-The board, an Olimex iCE40HX1K-EVB,\footnote{\url{https://www.olimex.com/Products/FPGA/iCE40/iCE40HX1K-EVB/}.}
-adds a 100\,MHz oscillator, the flash, an
-external SRAM that we do not use, and a connector. On the connector we add a color display of
-$320\times240$ pixels with an ILI9341 controller on a serial (SPI) interface, and four push
-buttons. Kuon et al.~\cite{kuon2008fpga} survey FPGAs. Together, the board, the display, and the
-buttons cost less than 40\,USD.\footnote{When we wrote this paper.}
-
-\subsection{Circuits as Functional Programs}
-\label{sec:circuits}
-
-A circuit is a value of a free monad over two kinds of cell, a NAND gate and a constant wire:
-\begin{lstlisting}[language=Lean]
-inductive Cell (V : Type) where
-  | const (b : Bool)
-  | nand (a b : V)
-
-inductive Circuit (V α : Type) where
-  | ret (a : α)
-  | cell (c : Cell V) (rest : V → Circuit V α)
-
-def eval : Circuit Bool α → α
-  | ret a => a
-  | cell c rest => eval (rest c.eval)
-\end{lstlisting}
-The type \lean{V} of the wires is a parameter, and a circuit is a definition that is polymorphic
-in \lean{V}. It gets three uses from three types. With \lean{V := Bool}, a wire is its value, and
-\lean{eval} simulates the circuit. With \lean{V := Unit}, \lean{gateCount} counts the NAND
-gates. With \lean{V := String}, a wire is its Verilog name, and the printer writes one line of
-Verilog for each cell. The monadic bind names each wire, so sharing is explicit:
-\lean{let x ← nand a b} is one gate for all the uses of \lean{x}.
-
-The three uses see the same circuit only if a circuit does not examine its wires. A definition
-with an argument such as \lean{[DecidableEq V]} or \lean{V → V → Bool} could build a different
-circuit for each type. We keep this \emph{parametricity rule} by discipline. Lean does not check
-it, and it is a part of the trusted base.
-
-The proofs are about \lean{eval}. The law
-\begin{lstlisting}[language=Lean]
-theorem eval_bind : (m >>= f).eval = (f m.eval).eval
-\end{lstlisting}
-makes \lean{eval} a monad morphism into the identity monad. Thus \lean{simp} turns the evaluation of a \lean{do} block into a Boolean expression. Each
-gate (\lean{inv}, \lean{and2}, \lean{or2}, \lean{xor2}, \lean{mux2}) is proved against its
-Boolean operator.
-
-\paragraph{Buses.}
-A bus \lean{Bus V n} is a list of \lean{n} wires with its length in its type. Four functions are
-the kernel: indexing, \lean{ofFn}, \lean{mapM}, and \lean{zipWithM}. Each has one law about bit
-\lean{i}, proved by induction. Every bitwise circuit uses only the kernel. The proof of a bitwise
-circuit against its \lean{BitVec} operation from the Lean core library is little more than
-\lean{ext i; simp}. It compares bit \lean{i} and rewrites with the laws.
-
-\paragraph{The adder and the ALU.}
-The ripple-carry adder is a recursion on its two buses, and its theorem is the induction that
-the recursion suggests:
-\begin{lstlisting}[language=Lean]
-def adder : Bus V n → Bus V n → V → Circuit V (V × Bus V n)
-  | nil, nil, cin => pure (cin, nil)
-  | cons a as, cons b bs, cin => do
-    let (c1, s) ← fullAdder a b cin
-    let (cout, ss) ← adder as bs c1
-    pure (cout, cons s ss)
-
-theorem eval_adder (a b : Bus Bool n) (c : Bool) :
-    (adder a b c).eval.2.toBitVec =
-      a.toBitVec + b.toBitVec + (BitVec.ofBool c).setWidth n
-\end{lstlisting}
-The theorem is for every width \lean{n}, as are the theorems of all bus circuits and of the ALU.
-We do not use the bit-blaster \lean{bv\_decide}~\cite{boving2025bvdecide}, which proves facts
-for one fixed width.
-
-The ALU has the eight operations of Table~\ref{tab:isa}. One adder computes \lean{add} and \lean{sub},
-and the carry and the sum of the subtraction give the comparisons \lean{ltu} and \lean{eq}. The
-combinator \lean{select s f} is a tree of multiplexers over a table \lean{f} of leaf circuits,
-indexed by the value of the select bus \lean{s}. Its one law says that the result is the leaf at
-the value of \lean{s}. A proof about a circuit with \lean{select} is thus a case split on
-this value, with no multiplexer in it. The theorem \lean{eval\_alu} states that the ALU computes
-\lean{AluOp.eval}, the function that the instruction set uses for its ALU instructions.
-
-\subsection{The Computer}
-\label{sec:machine}
-
-\begin{figure}[tbp]
-\centering
-\includegraphics[width=\textwidth]{figures/datapath.pdf}
-\caption{The computer as a schematic: the CPU, the three memories, and the four port registers.
-The numbers mark the steps of one instruction.}
-\label{fig:datapath}
-\end{figure}
-
-\paragraph{The schematic.}
-Fig.~\ref{fig:datapath} shows the whole computer. The green parts are the \GatesComputer NAND gates
-of the circuit \lean{computer}. The yellow parts are the flip-flops and the block RAMs, which we
-do not prove. Black wires carry words and addresses, and red wires carry control.
-
-The CPU has
-five registers: \lean{pc} (12 bits), \lean{sp} (8 bits, the number of stack words), \lean{t}
-and \lean{n} (the top two stack words), and \lean{phase}. The stack memory holds the other stack
-words, and the third word, \lean{c}, is at the address $\lean{sp}-1$. The data words are the
-1024 words of the RAM and the four port registers \lean{io}.
-
-The numbers in Fig.~\ref{fig:datapath} follow \lean{add} on a stack with $\lean{c} = 5$,
-$\lean{n} = 3$, and $\lean{t} = 4$. \stepmark{1}~At the edge that ends the fetch cycle, the ROM
-gives the instruction word \lean{ir}, and the stack memory gives \lean{c}. The data words give
-\lean{m}, the word at the address \lean{t}. \stepmark{2}~The decoder computes four select codes
-from \lean{ir}. For \lean{add}, $\lean{Sel.t} = 3$ and $\lean{Sel.stk} = 2$, and the other two
-codes are 0. \stepmark{3}~\lean{Sel.pc} selects the next \lean{pc}: $\lean{pc}+1$, or the target
-of a jump, a call, or a return. \stepmark{4}~\lean{Sel.stk} keeps, pushes, or pops. \lean{add}
-pops: \lean{sp} gets $\lean{sp}-1$, and \lean{n} gets $\lean{c} = 5$. Only an instruction that
-makes the stack longer writes the stack memory, at the address \lean{sp}. \stepmark{5}~\lean{Sel.t} selects the next \lean{t},
-here the result of the ALU, $3 + 4 = 7$. \stepmark{6}~The gates of \lean{range} send an address
-below 1024 to the RAM and the addresses 1024 to 1027 to \lean{io}. A read of any other address
-gives 0. At the edge that ends the execute cycle, the four registers take their selected values,
-and the memories write. At the same edge, \lean{phase} becomes 0, and the port register 3 gets
-the word of the buttons.
-
-\paragraph{Two cycles for each instruction.}
-A block RAM answers one edge after the address. Thus, an instruction has two cycles. The fetch
-cycle only gives the addresses to the memories. The execute cycle only uses the words that the
-memories return. The memories read at the end of a fetch cycle and write at the end of an execute
-cycle. Thus, a read never meets a write.
-
-Three things follow. The circuit needs no bypass logic. The model of a memory in the trusted base
-is one read and one write at each edge, and their order does not matter. And the start state,
-with every register at 0, is a fetch cycle, so the computer needs no reset logic.
-
-The cost is half of the speed. A design with one cycle for each instruction
-gives each memory the next address, computed from the words that the memories just returned. It
-needs a bypass wherever an instruction reads a word that the same edge writes, which happens after
-every push.
-
-\paragraph{The state outside the circuit.}
-The circuit \lean{computer} is combinational. It is one function from the registers, the port
-registers, the input word, and the three words that the memories return. Its results are the next
-registers and the controls of the memories. The flip-flops and the block RAMs are in
-\lean{Computer.tick}. It has no logic of its own: it applies a function to the state and stores
-the result. The same \lean{tick} runs either the circuit or \lean{Computer.cycle}, a model of one
-cycle on words with one line for each instruction.
-
-The proof has three steps. \lean{eval\_computer} states that
-the circuit computes \lean{Computer.cycle}, for all values of the registers and of the memory
-outputs. It is an equation between two functions, and it does not mention a clock.
-\lean{tick\_tick} states that, from a fetch cycle, two edges of the model do one
-\lean{Ports.step}. It does not mention a gate. \lean{run\_computer} combines them by induction:
-$2k$ edges of the circuit do $k$ instructions.
-
-\paragraph{The decoder.}
-The table \lean{Sel.ofInstr} gives the select codes of each instruction. The decoder is a tree of
-\lean{select} over constant leaves, and Lean computes the leaves from \lean{decode} and
-\lean{Sel.ofInstr}. The instruction codes thus exist only in \lean{decode}. The proof that the
-decoder gives the codes of \lean{decode ir} for all 65536 words is the law of \lean{select} and
-two small lemmas.
-
-The trees have many NAND gates, but synthesis removes the constants. Thus, the number of NAND
-gates is a poor measure of the size on the chip. We can write a circuit in the form that is the
-easiest to prove.
-
-\paragraph{The stack premise.}
-\lean{Isa.step} reads 0 from an empty stack, but the hardware reads an old word of the stack
-memory. Thus, the hardware theorems assume the premise \lean{StackOk} before each instruction.
-The premise states that the instruction finds the words that it reads, and that the stack has at
-most 255 words after it. A table, \lean{Instr.needs}, gives the number of these words for each
-instruction. The compiler discharges this premise (Sect.~\ref{sec:software}).
-
-A frame law, \lean{step\_frame}, checks the table: an instruction
-that finds its words does not touch the words below them. The law fails for an entry that is too
-small. It cannot find an entry that is too large, which only makes the premise stronger. The
-end-to-end theorem states the premise for every instruction of the run
-(Listing~\ref{lst:e2e}).
-
-% ---------------------------------------------------------------------------------------------
-\section{Software}
-\label{sec:software}
-
-\subsection{The Core Language}
-
-The compiler proof is about a small core language with one type, the 16-bit word. A variable is
-a RAM address below 1024, so the state of a program is a memory and the list of its port writes.
-Expressions are constants, variables, loads from computed addresses, ALU operations, and a shift
-to the left. Statements are assignments, stores to computed addresses, port writes, sequences,
-conditionals, a bounded loop \lean{rep n s}, and calls of procedures without parameters.
-\lean{rep} evaluates \lean{n} once, and a procedure can call only the procedures before it. Thus,
-every statement terminates, and the semantics is a total interpreter, \lean{Stmt.exec}, by
-structural recursion.
-
-A program is a statement \lean{setup} and a statement \lean{loop}. It runs \lean{setup} once and
-then frames without end: each frame writes the input word to a variable \lean{key} and runs
-\lean{loop}. \lean{Program.state keys k} is the state at the start of frame \lean{k}. The one
-loop without a bound is thus a part of the program structure, not of the language. The semantics
-needs neither fuel nor a relation. The cost is in the programs: a search, for example
-for a free cell for the food, must have a bound.
-
-\subsection{The Compiler}
-
-The compiler is a direct recursion on the syntax. The code of an expression pushes its value, and
-the code of a statement leaves the stack as it was. Jumps are relative, so a block of code works
-at every address. Only \lean{call} has an absolute address. These are the two cases with control
-flow, where \lean{ca} and \lean{cb} are the code of \lean{a} and \lean{b}:
-\begin{lstlisting}[language=Lean]
-  | .ite c a b => expr c ++ [.jz (ca.length + 2)] ++ ca
-                    ++ [.jmp (cb.length + 1)] ++ cb
-  | .rep n b => expr n ++ [.dup, .jz (cb.length + 4), .push 1, .alu .sub]
-                  ++ cb ++ [.jmp (-(cb.length + 4)), .drop]
-\end{lstlisting}
-A loop keeps its counter on the stack. Two functions, \lean{Expr.depth} and \lean{Stmt.depth},
-bound the number of stack words that a code can add. The function \lean{compile} rejects a
-program that can need more than 255 stack words. This is how the compiler discharges the stack premise of the hardware.
-
-\paragraph{The proof.}
-\lean{compile\_correct} is about \lean{Ports.run}, the instruction set with its port words, from
-address 0 with an empty stack and a RAM of zeros. For every input stream, the compiled code
-reaches the frame loop at the start of each frame. There, the RAM holds the memory of the core
-program, and the port writes are those of the core program, in the same order. The stack premise
-holds before every instruction of the run.
-
-The proof uses a triple for total correctness, \lean{Spec rom P Q}. For some number \lean{n} and
-for every input stream, every state with \lean{P} reaches a state with \lean{Q} after \lean{n}
-instructions. Each of these instructions has the stack premise. The number \lean{n} comes before
-the input stream, so two triples compose by addition. The times at which the code reaches the
-frames come from these numbers.
-
-The predicate \lean{Is pc st s} relates a machine state to a source state. It gives the program
-counter and the stack. It also compares the RAM with the memory of \lean{s} and the port writes
-with the port writes of \lean{s}. With it, \lean{expr\_correct} states that the code of \lean{e}
-pushes the value of \lean{e} and changes nothing else. \lean{stmt\_correct} states that the code
-of a statement runs the statement.
-
-The temporary values of an expression are on the stack of the instruction set. This stack is not
-a part of the data memory. Thus, no lemma must show that the temporary values leave the variables
-alone. Each proof is an induction on the syntax with small lemmas for single instructions, and \lean{rep} adds
-an inner induction on the number of turns.
-
-\subsection{The Source Language}
-
-The source language adds names, constants, arrays, \lean{for} loops, and functions with
-parameters and a result (Fig.~\ref{fig:levels}). It has no semantics of its own: \lean{lower}
-translates a program into the core language, and this translation is the definition of the
-language. Every variable is static. A parameter and a local variable also have their own RAM
-addresses, and a call writes the arguments to the parameters and calls the procedure. Thus, a
-function cannot call itself.
-
-The parser and \lean{lower} are trusted, and tests compare the run
-of a source program with the run of its compiled code. The end-to-end theorem is thus about the
-core program. The program text is connected to the circuit only through a trusted translation.
-
-The display driver is a library in the source language. It starts the display and fills
-rectangles, and it sends each bit of a byte with three port writes:
-\lean{mosi = b; sck = 1; sck = 0}.
-
-% ---------------------------------------------------------------------------------------------
-\section{The End-to-End Theorem}
-\label{sec:e2e}
-
-\begin{lstlisting}[language=Lean,float=tbp,frame=tb,
-  caption={The end-to-end theorem, without the casts between bit widths.},label={lst:e2e}]
-theorem end_to_end (P : Program) (p : Asm.Program)
-    -- The only premise: the compiler accepts P and gives the code p.
-    (hc : compile P = .ok p)
-    -- x e is the input word at clock edge e.
-    (x : Nat → Word) :
-    -- M j is the NAND circuit after 2 * j clock edges from the start
-    -- state, read as a state of the instruction set.
-    let M j :=
-      (Computer.run Computer.fn p.rom x Computer.start (2 * j)).abs
-    -- Progress: frame k starts after t k instructions, and t increases.
-    ∃ t : Nat → Nat, (∀ k, t k < t (k + 1)) ∧
-      -- The stack premise of the hardware holds before each instruction.
-      (∀ j, StackOk 255 p.rom dataWords (M j)) ∧
-      -- s is the core program at the start of frame k. Frame i reads
-      -- the input word of the second clock edge of instruction t i.
-      ∀ k, let s := P.state (fun i => x (2 * t i + 1)) k
-        -- The machine is at its frame loop, with the RAM and the port
-        -- writes of the core program.
-        (M (t k)).pc = loopAddr P ∧
-        (∀ a, (M (t k)).ram a = s.mem a) ∧
-        log p.rom M (t k) = s.out
-\end{lstlisting}
-
-Listing~\ref{lst:e2e} states the theorem that Sect.~\ref{sec:overview} gives in words. The
-compiler rejects a program that can need more than 255 stack
-words or that does not fit into the ROM. Thus, the only premise of the theorem is a check that
-runs. In
-\lean{Computer.start}, every register and every RAM word is 0. \lean{Computer.run} applies the
-circuit \lean{Computer.fn} at each edge, and \lean{abs} reads the registers and the block RAMs as
-a state of the instruction set. \lean{loopAddr P} is the address of the frame loop in the ROM,
-and \lean{log p.rom M n} lists the port writes of the first \lean{n} instructions.
-
-The sequence
-\lean{t} makes the theorem a statement about
-progress: without it, the statement would also hold for a machine that stops. Every hardware
-theorem assumes the stack premise (Sect.~\ref{sec:machine}). Here it is a conclusion, so a user
-of the theorem never has to prove it.
-
-\paragraph{How the proof works.}
-The two halves of the proof meet at the instruction set. \lean{compile\_correct}
-(Sect.~\ref{sec:software}) is the same statement with \lean{Ports.run}, the instruction set with
-its port words, in place of \lean{M}. \lean{run\_computer} (Sect.~\ref{sec:machine}) states that
-\lean{M j} is \lean{Ports.run} after \lean{j} instructions, if the stack premise holds before each
-of them. The stack conjunct of \lean{compile\_correct} is this same premise. Thus, the proof
-rewrites \lean{M} with \lean{run\_computer} and then closes the goal with
-\lean{compile\_correct}, in a few lines.
-
-The odd clock edge \lean{2 * t i + 1} comes from this step. The instruction set reads one input
-word for each instruction, and the circuit reads it at the second edge of the instruction.
-
-The theorem does not cover three things. It does not say that \lean{t (k + 1)} is the next visit of the frame loop after
-\lean{t k}. It gives the order of the port writes, but not the time between them. And no theorem
-says that an output pin keeps its value for both cycles of an instruction. A second theorem,
-\lean{snake\_computer}, adds the rules of the game (Sect.~\ref{sec:game}).
-Sect.~\ref{sec:trust} lists what the two theorems assume.
-
-% ---------------------------------------------------------------------------------------------
-\section{The Game}
-\label{sec:game}
-
-Snake is \LangLinesSnake lines of the source language. The field has $20\times15$ cells of
-$16\times16$ pixels. The program keeps the field in a grid of 512 words, with 32 words for each
-row. With this layout, a step over an edge of the field goes to a wall cell.
-
-A grid word is 0 for a free cell, or a mark for a wall, the food, or the head. A body cell holds
-the direction to the next cell toward the head. Thus, the snake is a linked list from the tail to
-the head. A move changes
-only the cells of the head and the tail, and the program draws only the cells that change. A
-16-bit
-linear-feedback shift register gives the food cells. \lean{free\_cell} draws a random cell at
-most 64 times, and then it searches the grid in order.
+Snake is the top of the stack, and it uses every layer below it. Its program is \LangLinesSnake
+lines of the source language. It keeps the field of $20\times15$ cells in a grid of 512 words, 32
+per row, with a wall mark in each word outside the field. Since a cell index wraps at 512, a step
+over any edge lands on a wall, so the program never tests for an edge. A grid word is 0 for a free
+cell, a mark for a wall, the food, or the head, and in a body cell the direction to the next cell
+toward the head. The snake is thus a linked list from the tail to the head, a move writes only at
+its two ends, and the program redraws only the cells that change, because it sends every pixel to
+the display bit by bit (Sect.~\ref{sec:io}). New food goes to a free cell that a pseudo-random
+generator picks.
 
 \paragraph{The rules.}
-The rules of the game are \SlocSnakeSpecImpl lines of Lean, independent of the program. A game in
-play (\lean{Play}) holds the list of the snake cells, with the head first, and the food. It also
-holds the direction of the last move, the direction of the next move, and the frames until the
-next move. A won game is a separate case. The listing below gives the core of the rules:
+We describe the same game a second time, in \SlocSnakeSpecImpl lines of Lean that know
+nothing about the RAM or the display. A game in play holds the snake cells with the head first, the
+food, the directions of the last and the next move, and the frames until the next move. The core
+of the rules is the function \lean{move}, where \lean{c} is the configuration of the board and
+\lean{f} the cell of new food:
 \begin{lstlisting}[language=Lean]
 def move (g : Play) (f : Cell) : Game :=
   let g := { g with dir := g.turn }
@@ -776,21 +865,29 @@ def move (g : Play) (f : Cell) : Game :=
       else .play { g with snake := n :: g.snake, food := f }
     else if n ∈ g.snake.dropLast then .play (start c f)
     else .play { g with snake := n :: g.snake.dropLast }
-
-def frame (g : Play) (key : Word) (f : Cell) : Game :=
-  let g := { g with turn := steer g key }
-  if g.tick = 1 then move c { g with tick := c.speed } f
-  else .play { g with tick := g.tick - 1 }
 \end{lstlisting}
-\lean{next} gives \lean{none} at the edge of the field, so a wall and the body both start a new
-game. The head can enter the cell that the tail leaves. This is the reason for \lean{dropLast}.
-\lean{steer} reads
-the buttons from the input word and ignores a button that would turn the snake back.
-\lean{Spec.run} applies \lean{frame} to the input word of each frame. The rules do not choose
-where a new food appears: \lean{f} is an argument.
+A step over the edge (where \lean{next} gives no cell) or into the body starts a new game, and
+since the head may enter the cell that the tail leaves, the test uses \lean{dropLast}. A function
+\lean{frame} turns the snake by the buttons, except back into its neck, and calls \lean{move}
+every few frames. A function \lean{run} applies \lean{frame} to the buttons of each frame, so the
+rules map the button states, and the cells of new food, to the game at the start of every frame.
 
-\paragraph{The theorem.}
+\paragraph{What does it mean to prove a game?}
+A game has no final result to check, because it runs forever and answers the buttons. Instead,
+the rules say what the game should do, as a small pure program, and a relation says when a memory
+\emph{shows} a state of the rules. The theorem then says that for every sequence of button states,
+at the start of every frame, the memory of the running program shows the state that the rules give
+for the buttons read so far. We observe the RAM, which the end-to-end theorem speaks about, and not
+the picture: no theorem says that the port writes of the program draw the grid, and only tests
+check it.
+
+Any free cell is a correct place for new food, so the rules take the food cells as an argument, and
+the theorem says that the program puts each food on a free cell, but not on which one. With a cast
+removed, the statement is:
 \begin{lstlisting}[language=Lean]
+def Shows (grid : Nat) (m : Addr → Word) (g : Game) : Prop :=
+  ∀ x < c.cols, ∀ y < c.rows, content (m (grid + 32*y + x)) = g.at (x, y)
+
 def Follows (P : Program) (grid : Nat) : Prop :=
   ∀ keys : Nat → Word, ∃ foods : Nat → Cell, ∀ k,
     (run c keys foods k).FoodOk c ∧
@@ -798,143 +895,79 @@ def Follows (P : Program) (grid : Nat) : Prop :=
 
 theorem follows : Follows board prog grid
 \end{lstlisting}
-For every input stream, there are food cells such that two facts are true at the start of each
-frame. First, the food is on a free cell of the field. Second, the grid in the memory of the core
-program \lean{prog} shows the game of the rules. \lean{Shows} reads the grid word of each cell of
-the field as a free cell (0), the food (6), or the snake (any other mark). Then it compares the
-result with the game.
+For every stream of button states there are food cells such that, at the start of every frame, the
+food is on a free cell of the field (\lean{FoodOk}) and the memory of the core program \lean{prog}
+shows the game of the rules. The relation \lean{Shows} reads each grid word as a free cell (0), the
+food (6), or the snake (any other mark), and compares it with the cell of the rules.
 
-The rules, \lean{Shows}, and \lean{Follows} are what a reader has to trust. They are short, so a
-reader can check them. \lean{snake\_computer} composes \lean{follows} with \lean{end\_to\_end}: the same holds
-for the RAM of the NAND circuit at the time \lean{t k}.
+\paragraph{Down to the gates.}
+The end-to-end theorem carries this statement down to the circuit, and we prove its one premise,
+that the compiler accepts \lean{prog}, by evaluation in the Lean kernel. The result is the second
+theorem of the paper, with no premise left at all: from power-on, the RAM of the NAND circuit shows
+the game of the rules at increasing times, one for each frame, which the end-to-end theorem
+identifies as the frame starts. To believe this, a reader reads the
+rules, \lean{Shows}, and the statement, and accepts the trusted base of Sect.~\ref{sec:trust}, but
+does not read the program, the compiler, or the proof.
 
-\paragraph{The proof.}
-An AI assistant wrote the whole proof, and the proof is not easy to follow. It has
-\SlocSnakeCorrectProof lines with \SlocSnakeCorrectThms theorems and lemmas for one program of
-\LangLinesSnake lines. All the proofs of the hardware and the compiler together have
-\SlocStackProof lines. The idea of the proof is simple. It is an induction on the frames, with an
-invariant that relates the grid to the list of the snake cells. The lines go to four other
-places.
-\begin{itemize}
-\item \emph{A program logic} (\SnakeProofLogic lines). The core language has a semantics but no
-  proof rules. Thus, the proof builds the rules that it needs: the meaning of a call, a frame
-  rule for procedures, and an invariant rule for \lean{rep}.
-\item \emph{Addresses} (\SnakeProofNames lines). The proof is about the core term \lean{prog}, in
-  which a variable is a RAM address and a function is a procedure number. It names the words of
-  the game by number and proves that they are distinct. It also checks the code of \lean{next}
-  against the rules with \lean{decide} for each of the 300 cells. A change of the program that moves a
-  variable changes these lines, and \lean{decide} fixes the size of the field.
-\item \emph{Two representations of the snake} (\SnakeProofGrid lines). The program keeps the
-  snake in the grid as a linked list of directions, and the rules keep a list of cells. The
-  invariant between the two needs a lemma for each change of the grid: the head, the tail, and
-  the food.
-\item \emph{One proof for each procedure} (\SnakeProofProcs lines). Six procedures have a lemma
-  of their own. A tactic runs their statements with \lean{simp}, and each loop needs an invariant.
-  The display library and the small helpers need no such lemma: \lean{decide} checks that they
-  write no word of the game.
-\end{itemize}
-The compiler proof pays none of these costs. It is one induction on the syntax for all programs.
-The memory of the source program is the RAM of the machine, and the proof never names an address.
-The first two costs come from tools that do not exist yet, not from the game. We expect that a program logic for the
-source language, with names in place of addresses, would remove them and shorten the fourth. The
-third is the real work of the proof.
+The core program \lean{prog} comes from an elaborator, which runs the front end on the text of Snake
+while Lean reads the file. An error of the front end can thus make the proved program differ from
+the text, but it cannot make the theorem false (Sect.~\ref{sec:lang}). Two checks, which the Lean
+compiler runs and the kernel does not, compare \lean{prog} with a second run of the front end, and
+the ROM words of the theorem with the words that we write to the board. We trust both checks.
 
-\paragraph{Limits.}
-The theorem is about the grid in the RAM, not about the picture: the display routines are not
-proved. It does not say which free cell gets the food. The food cells come after the whole input
-stream in the statement, but the grid of each frame fixes its food cell.
-
-Also, the theorem is about the core term \lean{prog}. A Lean elaborator makes \lean{prog} from the
-text of Snake with the front end. A \lean{\#guard} checks that \lean{prog} compiles to the code in
-the ROM. The Lean
-compiler runs this check, not the kernel.
-
-% ---------------------------------------------------------------------------------------------
-\section{From Lean to the Board}
-\label{sec:board}
-
-\begin{figure}[tbp]
-\centering
-\includegraphics[width=0.85\textwidth]{figures/pipeline.pdf}
-\caption{From Lean to the board. In the repository, \lean{make sim} runs the test benches,
-\lean{make snake} runs the path at the bottom, and \lean{make flash-snake} writes the flash.}
-\label{fig:pipeline}
-\end{figure}
-
-Fig.~\ref{fig:pipeline} shows the flow. After Lean checks the proofs, a Lean program writes the
-design. It prints the circuit as structural Verilog, with one line for each NAND cell. It also
-writes the ROM contents, a file with the pins and the clock, and two Verilog modules that we write
-as text. One module holds the registers and the block RAMs, and the other is the board module,
-with its clock divider and its button synchronizers.
-
-Yosys maps
-the memories to block RAMs, the registers to flip-flops, and the gates to LUTs. Nextpnr places
-and routes the cells and stops with an error if a path does not fit into the clock period.
-Icepack writes the bitstream. Every tool is open source~\cite{shah2019yosys}, and none is
-verified.
-
-\paragraph{Tests for the trusted steps.}
-Icarus Verilog runs test benches on the printed Verilog. The expected values come from Lean: from
-\lean{eval} for the ALU and from \lean{Computer.tick} for the machine. For the board, they come
-from a Lean run of Snake with button presses. The test bench of the board compares the bytes on
-the pins of the display. These tests cover the printer and the two hand-written modules. But the expected values
-come from the same Lean definitions, so a test cannot find an error that the Verilog shares with
-the Lean model.
-
-\paragraph{The clock.}
-The computer runs at 25\,MHz, a quarter of the oscillator, which gives 12.5 million instructions
-per second. Nextpnr reports a longest path that lets the computer run at \FpgaMHz{}\,MHz. After
-configuration, the board module holds the clock at 0 for 4096 cycles of the oscillator. The
-reason is that the block RAMs do not give correct words immediately after configuration. This
-delay is outside the computer, and
-nextpnr, not a theorem, checks the timing. Table~\ref{tab:used} gives the part of the chip that
-the computer uses with Snake.
+\paragraph{How the proof works.}
+We wrote the statements, and an AI assistant wrote the proof. The proof is an induction on the
+frames. Its invariant relates the RAM to the game of the rules: the grid shows the game, the snake
+cells are distinct cells of the field, two variables hold the head and the tail, and the mark of
+each body cell points to the cell before it in the list. The proof has \SlocSnakeCorrectProof
+lines, while all the proofs of the hardware and the compiler together have \SlocStackProof. It is
+not easy to follow, but the kernel checks it, and a person reads only the statement
+(Sect.~\ref{sec:trust}).
 
 \begin{table}[tbp]
-\caption{The part of the chip that the computer with Snake uses.}
-\label{tab:used}
+\caption{The two games: the program in source lines (without the display library) and ROM words (with it),
+and the rules and the parts of the proof in lines of Lean. The part ``theorems'' holds the
+statement and the final theorems. Both proofs also use \SlocCoreLemmasProof lines of shared lemmas
+about the core language.}
+\label{tab:games}
 \centering
-\begin{tabular}{@{}lrrl@{}}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
 \toprule
-Resource & Chip & Used & Note\\
+& \multicolumn{2}{c}{Program} & Rules & \multicolumn{6}{c}{Proof}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-4}\cmidrule(l){5-10}
+& lines & words & lines & theorems & calls & addresses & invariant & procedures & total\\
 \midrule
-Logic cells & 1280 & \FpgaCells & \FpgaLuts LUTs, \FpgaCarries carry units\\
-Flip-flops & 1280 & \FpgaFlipFlops & \\
-Block RAMs of 4\,kbit & 16 & \FpgaRams & ROM 8, stack 1, data 4\\
-Pins & 72 & \FpgaPins & clock 1, display 4, LEDs 2, buttons 6\\
-Clock (MHz) & 100 & 25 & maximum \FpgaMHz from the longest path\\
-\midrule
-NAND gates in Lean & & \GatesComputer & ALU \GatesAlu, CPU \GatesCpu\\
-Program words & 2048 & \RomWords & Snake and the library\\
+Snake & \LangLinesSnake & \RomWords & \SlocSnakeSpecImpl & \SnakeProofStatement & \SnakeProofLogic
+  & \SnakeProofNames & \SnakeProofGrid & \SnakeProofProcs & \SlocSnakeCorrectProof\\
+Pong & \LangLinesPong & \RomWordsPong & \SlocPongSpecImpl & \PongProofStatement & \PongProofLogic
+  & \PongProofNames & \PongProofGrid & \PongProofProcs & \SlocPongCorrectProof\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsection{Where We Draw the Line}
-\label{sec:trust}
+Most lines (Table~\ref{tab:games}, ``invariant'' and ``procedures'') keep the linked list of the
+program and the list of the rules in step. These lines hold a lemma for each change of the grid (the tail,
+the head, and the food), and a lemma for each procedure, with an invariant for each loop over the
+grid. Most of the others (``calls'' and
+``addresses'') come from work on the core program. The proof applies the shared lemmas about the
+core language to this program, names each variable by its RAM address, and proves that the
+addresses differ. It also checks the code of the next cell against the rules for each of the 300
+cells, which ties it to this board. The compiler proof pays none of this, because it
+never names an address, and a program logic for the source language, with names in place of
+addresses, should remove most of it.
 
-A theorem is only as good as what it assumes. We trust five groups of things.
-\begin{enumerate}
-\item \emph{Lean.} The kernel and the three standard axioms. The proofs use neither
-  \lean{native\_decide} nor \lean{bv\_decide}. But we trust the Lean compiler. It runs the program
-  that writes the Verilog and the \lean{\#guard} that connects the text of Snake to \lean{prog}.
-\item \emph{The specifications.} The semantics \lean{Isa.step}, \lean{Ports.step},
-  \lean{Stmt.exec}, and \lean{Program.state}. The rules of Snake and \lean{Shows}. The
-  definitions in the statements, for example \lean{State.abs}, which maps a computer state to a
-  state of the instruction set.
-\item \emph{The model below the gates.} \lean{Cell.eval} states that a NAND cell computes NAND.
-  \lean{Computer.tick} is the model of the flip-flops and the block RAMs. The parametricity rule
-  makes the printed circuit the proved circuit.
-\item \emph{The front end.} The parser and \lean{lower}, which define the source language.
-\item \emph{Outside Lean.} The printer and the two Verilog modules, which the test benches cover.
-  The tools yosys, nextpnr, and icepack, the programmer, and the chip. The timing, and the
-  electrical behavior of the display and the buttons.
-\end{enumerate}
-We draw the line at the cycle-level model, because everything above it is a pure function that
-Lean states directly. Below it, a proof would need a formal semantics of Verilog and of the way
-synthesis reads it, as in the work of L\"o\"ow et al.~\cite{loow2019verified,loow2021lutsig}. It
-would then also need the details of the chip, with a bitstream format that comes from reverse
-engineering.
+\paragraph{A second game.}
+To learn what the next game costs, we wrote Pong for two players. It uses the computer, the
+compiler, the end-to-end theorem, and the display library without change, shares with Snake the
+lemmas about the core language, and keeps the shape of the statement and the method of the proof.
+What differs is the state, ten words instead of a grid, and \lean{Shows} compares seven of them
+with numbers of the rules. Pong has no random part, so its statement has no existential. Each
+procedure that moves a paddle or the ball computes one function of the rules, and its lemma follows
+the cases of that function, while the invariant is an equation between the ten words and the game,
+plus bounds. With no linked list and no loop over a grid, the proof is about a third of the Snake
+proof. Its length follows the data of the game, not the stack below it.
 
 % ---------------------------------------------------------------------------------------------
 \section{Related Work}
@@ -1057,24 +1090,31 @@ includes a RISC-V system on FPGAs and theorems about its modules.%
 \section{Conclusion}
 \label{sec:conclusion}
 
-We asked whether a computing stack at the scale of nand2tetris can be both real and verified. At
-this scale, the answer is yes, within the limits of Sect.~\ref{sec:trust}. One theorem connects a
-program of the core language with a circuit of \GatesComputer NAND gates. The game runs on a chip
-with 1280 logic cells. The proofs use the Lean core library and standard techniques only: induction, rewriting,
-and a triple for total correctness.
+We asked whether a computing stack at the scale of nand2tetris can be both real and verified. Our
+answer is yes. A 16-bit stack processor of \GatesComputer NAND gates runs Snake on an entry-level
+FPGA. One theorem connects a core program with this circuit: if the compiler accepts the program,
+then for every sequence of button presses, the circuit reaches every frame of the program with the
+same memory and the same port writes. A second theorem carries the rules of Snake down to the same
+circuit, with no premise left.
 
-The limits are clear. The front end, the printer, the two Verilog modules, and the tools are
-trusted and only tested. No theorem covers the timing. The theorem about the game stops at the
-grid in the RAM, so the picture on the display is not proved. And the compiler theorem says that
-every frame is reached, but not how long a frame takes.
+Four lessons stand out. The instruction set is where the two halves meet, so the end-to-end theorem
+is a short composition of the hardware and the compiler theorems. The hardware has one side
+condition, the stack condition, and since the compiler pays for it, the final theorem has it as a
+conclusion, not as a premise. The core language has a total semantics by structural recursion, and
+the model of \lean{setup} and \lean{loop} still lets the theorems speak about a run that never ends.
+Finally, the game proof showed us where the human work belongs: an AI assistant wrote a long proof
+that the kernel checks, while the rules, the statements, and the rest of the trusted base, which a
+person must read, stay short.
 
-Each limit is a next step. First, a program logic for the source language would shorten the
-proof of Snake. Second, we need a proof of the display routines against a model of the display.
-Third, a cost model in the compiler theorem would bound the time of a frame. Fourth, we need a
-verified printer or a link to a verified semantics of Verilog~\cite{loow2021lutsig}.
+More games can be added. Pong has \LangLinesPong lines of program, \SlocPongSpecImpl lines of rules,
+and \SlocPongCorrectProof lines of proof, and it relies without change on the whole stack and its
+theorem, the display library, and the shared lemmas about the core language.
 
-Two more steps are a course with evidence from learners and a handheld version. The handheld
-version has a battery, an enclosure, and a boot loader that reads programs from an SD card.
+The limits are those of Sect.~\ref{sec:trust}: the front end and the Verilog printer are only
+tested, and no theorem covers the timing of the chip, the time between two port writes, or the
+picture on the display. Next, we want to improve the source language and eventually verify its front
+end. We also plan a boot loader that reads a program from an SD card, so that a new program needs no
+new write of the ROM into the flash, and a 3D-printed enclosure in the style of a Game Boy.
 
 \paragraph{Artifact.}
 \todo[inline]{A Zenodo artifact: the Lean sources, the figures, the bitstream, and the

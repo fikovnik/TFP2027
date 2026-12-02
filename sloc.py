@@ -19,8 +19,8 @@ column 0 that starts with a keyword. The kinds of block:
 * frame: import, namespace, end, open, variable, section
 
 Impl: the impl lines and the frame lines. Proof: the proof lines. In `src/Sw/CompilerCorrect.lean`,
-`src/Main.lean`, and `app/SnakeCorrect.lean`, each line (defs and frame lines too) is Proof,
-because only the proof uses them. Test: the test lines of a file under `src/`, `app/`, or
+`src/Sw/CoreLangLemmas.lean`, `src/Main.lean`, `app/SnakeCorrect.lean`, and `app/PongCorrect.lean`,
+each line (defs and frame lines too) is Proof, because only the proof uses them. Test: the test lines of a file under `src/`, `app/`, or
 `tools/`, and each code line of a file in `test/`. Thms: the number of theorems and lemmas.
 Lines: the sum of Impl, Proof, and Test.
 
@@ -28,20 +28,29 @@ Lines: the sum of Impl, Proof, and Test.
 its namespaces. A file name with `#part` counts only the lines of that part. The frame lines
 of `test/HwTest.lean` go to Gates.
 
-A group is the sum of the numbers over its layers. The groups `Fig...` are the rows of the stack
-figure (figures/stack.drawio.svg) that have more than one layer.
+A group is the sum of the numbers over its layers. `Hardware` is the instruction set, the machine
+model, the circuits, and the Verilog tools. `Software` is the assembler, the core language, the
+compiler, the end-to-end theorem, and the front end. The two groups together are the rows of the
+stack figure. `Stack` is each layer that is not a game: the two groups, the board program, and
+the test harness. `Games` is the two games, their rules, their proofs, the
+library, and the lemmas about the core language that the two game proofs share. The groups `Fig...`
+are the rows of the stack figure (figures/stack.drawio.svg) that have more than one layer.
 
 The script also writes these numbers:
 
 * Gates: each `example : (f ...).gateCount = n` in `test/HwTest.lean` gives `\\Gates<F>` = n.
   `lake test` checks each example, thus the number in the text is correct.
 * RomWords: the line `ROM words: n` in `test/Measure.lean`. A `#guard_msgs` checks it.
-* LangLinesSnake: the code lines of the program text in `def game` of `app/Snake.lean`, without
-  blank lines and `//` comments.
-* SnakeProof: the code lines of each part of `app/SnakeCorrect.lean` (see `SNAKE_PARTS`).
-* Fpga: the results of `make snake` in `lean-solution`, from `build/snake.nextpnr.log` and
-  `build/snake.yosys.log`. If the logs do not exist, the script exits with status 1. The script
-  does not run `make snake`. If the code changes, run `make snake` before the script.
+* RomWordsPong: the number of lines of the listing `build/games/pong.lst`, which `make computer`
+  writes. No test checks it.
+* LangLinesSnake, LangLinesPong: the code lines of the program text in `def game` of
+  `app/Snake.lean` and of `app/Pong.lean`, without blank lines and `//` comments.
+* SnakeProof, PongProof: the code lines of each part of `app/SnakeCorrect.lean` and of
+  `app/PongCorrect.lean` (see `PROOF_PARTS`).
+* Fpga: the results of `make computer` in `lean-solution`, from `build/games/board.nextpnr.log`
+  and `build/games/board.yosys.log`. The computer is the same for each game: only the ROM words
+  are different. If the logs do not exist, the script exits with status 1. The script does not
+  run `make computer`. If the code changes, run `make computer` before the script.
 """
 import re
 import subprocess
@@ -68,6 +77,7 @@ LAYERS = [
     ("Asm", "Assembler", ["src/Sw/Asm.lean"], ["test/AsmTest.lean"]),
     ("Demo", "Board program", ["app/Demo.lean"], ["test/DemoTest.lean", "test/Bench.lean#demo"]),
     ("CoreLang", "Core language", ["src/Sw/CoreLang.lean", "src/Sw/CoreLangPrint.lean"], []),
+    ("CoreLemmas", "Core language lemmas", ["src/Sw/CoreLangLemmas.lean"], []),
     ("Compiler", "Compiler", ["src/Sw/Compiler.lean", "src/Sw/CompilerCorrect.lean"],
      ["test/CompilerTest.lean"]),
     ("Main", "End-to-end theorem", ["src/Main.lean"], []),
@@ -78,6 +88,9 @@ LAYERS = [
      ["test/SnakeTest.lean", "test/Measure.lean", "test/Bench.lean#snake"]),
     ("SnakeSpec", "Snake rules", ["app/SnakeSpec.lean"], []),
     ("SnakeCorrect", "Snake proof", ["app/SnakeCorrect.lean"], []),
+    ("Pong", "Pong", ["app/Pong.lean"], []),
+    ("PongSpec", "Pong rules", ["app/PongSpec.lean"], []),
+    ("PongCorrect", "Pong proof", ["app/PongCorrect.lean"], []),
     ("Harness", "Test harness", [], ["test/Harness.lean"]),
     ("Emit", "emit", ["tools/Emit.lean"], []),
 ]
@@ -86,12 +99,19 @@ LAYERS = [
 HARDWARE = ["Circuit", "Gates", "Bus", "Adder", "Alu", "Isa", "Cycle", "Cpu", "Computer",
             "Verilog", "Emit"]
 
+# The software side without the games. Demo and Harness are test support, thus they are in
+# neither group.
+SOFTWARE = ["Asm", "CoreLang", "Compiler", "Main", "FrontEnd"]
+
 # (key, keys of its layers, text of its comment line); None means all layers
-GROUPS = [("Hardware", HARDWARE, ", ".join(HARDWARE)), ("Total", None, "all layers")]
+GROUPS = [("Hardware", HARDWARE, ", ".join(HARDWARE)),
+          ("Software", SOFTWARE, ", ".join(SOFTWARE)), ("Total", None, "all layers")]
 GAME = ["Snake", "Library", "SnakeSpec", "SnakeCorrect"]
-# Stack: the hardware and the software without the game.
-STACK = [key for key, *_ in LAYERS if key not in GAME]
-GROUPS += [("Stack", STACK, ", ".join(STACK))]
+# Games: the two games, and the lemmas about the core language that only the game proofs use.
+GAMES = GAME + ["CoreLemmas", "Pong", "PongSpec", "PongCorrect"]
+# Stack: the hardware and the software without the games.
+STACK = [key for key, *_ in LAYERS if key not in GAMES]
+GROUPS += [("Stack", STACK, ", ".join(STACK)), ("Games", GAMES, ", ".join(GAMES))]
 # The rows of the stack figure with more than one layer. Demo and Harness are in no row.
 GROUPS += [(f"Fig{key}", keys, ", ".join(keys)) for key, keys in [
     ("Game", GAME),
@@ -227,7 +247,8 @@ def measure(path, only=None):
             if only is None or (part is not None and part[no] == only):
                 cnt["test"] += 1
         return cnt["impl"], cnt["proof"], cnt["test"], 0
-    correct = path.endswith(("Sw/CompilerCorrect.lean", "src/Main.lean", "app/SnakeCorrect.lean"))
+    correct = path.endswith(("Sw/CompilerCorrect.lean", "Sw/CoreLangLemmas.lean", "src/Main.lean",
+                             "app/SnakeCorrect.lean", "app/PongCorrect.lean"))
     for kind, kw, name, lines in blocks(text):
         if correct:
             cnt["proof"] += len(lines)
@@ -271,44 +292,44 @@ def lang_lines(path, name):
                if line.strip() and not line.strip().startswith("//"))
 
 
-# The parts of the Snake proof. Each part has the sections (`/-! ## title`) of
-# `app/SnakeCorrect.lean` whose titles start with one of its prefixes.
-SNAKE_PARTS = [
+# The parts of the proof of a game. Each part has the sections (`/-! ## title`) of
+# `app/SnakeCorrect.lean` or `app/PongCorrect.lean` whose titles start with one of its prefixes.
+PROOF_PARTS = [
     ("Statement", ["The statement", "The claim"]),
     ("Logic", ["The kernel", "Calls and frames"]),
-    ("Names", ["The core term", "The names", "Cells and addresses"]),
+    ("Names", ["The core term", "The names", "Cells and addresses", "Words"]),
     ("Grid", ["The invariant", "The three steps of the grid"]),
     ("Procs", ["The procedure"]),
 ]
 
 
-def snake_parts():
-    """Count the code lines of each part of the Snake proof. The lines before the first section
-    go to the first part. If a section is in no part, exit."""
-    text = (ROOT / "app/SnakeCorrect.lean").read_text()
+def proof_parts(path):
+    """Count the code lines of each part of the proof of a game. The lines before the first
+    section go to the first part. If a section is in no part, exit."""
+    text = (ROOT / path).read_text()
     part = {}
-    cur = SNAKE_PARTS[0][0]
+    cur = PROOF_PARTS[0][0]
     for no, line in enumerate(text.splitlines(), 1):
         m = re.match(r"/-! ##+ (.*?)\s*(-/)?$", line)
         if m:
             title = m.group(1)
-            cur = next((key for key, prefixes in SNAKE_PARTS
+            cur = next((key for key, prefixes in PROOF_PARTS
                         if any(title.startswith(p) for p in prefixes)), None)
             if cur is None:
-                sys.exit(f"sloc.py: the section '{title}' of the Snake proof is in no part")
+                sys.exit(f"sloc.py: the section '{title}' of {path} is in no part")
         part[no] = cur
-    result = {key: 0 for key, _ in SNAKE_PARTS}
+    result = {key: 0 for key, _ in PROOF_PARTS}
     for no, _ in code_lines(text):
         result[part[no]] += 1
     return result
 
 
 def fpga():
-    """Return the results of `make snake`: the place-and-route log and the synthesis log."""
-    logs = [ROOT / "build/snake.nextpnr.log", ROOT / "build/snake.yosys.log"]
+    """Return the results of `make computer`: the place-and-route log and the synthesis log."""
+    logs = [ROOT / "build/games/board.nextpnr.log", ROOT / "build/games/board.yosys.log"]
     for p in logs:
         if not p.is_file():
-            sys.exit(f"sloc.py: {p} does not exist. Run `make snake` in lean-solution.")
+            sys.exit(f"sloc.py: {p} does not exist. Run `make computer` in lean-solution.")
     pnr, ys = (p.read_text() for p in logs)
     # The last statistics of yosys are the statistics of the full design.
     stat = ys[ys.rindex("Count including submodules"):]
@@ -375,11 +396,20 @@ def main():
     rom = find((ROOT / "test/Measure.lean").read_text(), r"ROM words: (\d+)", "ROM words")
     out.append("% ROM words of Snake: test/Measure.lean")
     out.append(f"\\newcommand{{\\RomWords}}{{{rom}\\xspace}}")
-    out.append("% Code lines of the program text of Snake: app/Snake.lean, def game")
-    out.append(f"\\newcommand{{\\LangLinesSnake}}{{{lang_lines('app/Snake.lean', 'game')}\\xspace}}")
-    out.append("% The parts of the Snake proof: app/SnakeCorrect.lean, by sections")
-    out += [f"\\newcommand{{\\SnakeProof{k}}}{{{v}\\xspace}}" for k, v in snake_parts().items()]
-    out.append("% The results of `make snake`: build/snake.nextpnr.log, build/snake.yosys.log")
+    lst = ROOT / "build/games/pong.lst"
+    if not lst.is_file():
+        sys.exit(f"sloc.py: {lst} does not exist. Run `make computer` in lean-solution.")
+    out.append("% ROM words of Pong: the lines of build/games/pong.lst")
+    out.append(f"\\newcommand{{\\RomWordsPong}}"
+               f"{{{sum(1 for line in lst.read_text().splitlines() if line.strip())}\\xspace}}")
+    for game in ("Snake", "Pong"):
+        out.append(f"% Code lines of the program text of {game}: app/{game}.lean, def game")
+        out.append(f"\\newcommand{{\\LangLines{game}}}"
+                   f"{{{lang_lines(f'app/{game}.lean', 'game')}\\xspace}}")
+        out.append(f"% The parts of the {game} proof: app/{game}Correct.lean, by sections")
+        out += [f"\\newcommand{{\\{game}Proof{k}}}{{{v}\\xspace}}"
+                for k, v in proof_parts(f"app/{game}Correct.lean").items()]
+    out.append("% The results of `make computer`: build/games/board.nextpnr.log, board.yosys.log")
     out += [f"\\newcommand{{\\Fpga{k}}}{{{v}\\xspace}}" for k, v in fpga().items()]
     print("\n".join(out))
 

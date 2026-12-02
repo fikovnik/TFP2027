@@ -5,7 +5,7 @@
 DRAWIO ?= drawio
 
 # `make sloc` writes the numbers of lean-snake to sloc.tex as LaTeX commands: the code lines, the
-# gates, and the results of `make snake` in lean-solution. Run `make snake` there first.
+# gates, and the results of `make computer` in lean-solution. Run `make computer` there first.
 # `make` does not run it, thus a change of the Lean code does not change the paper. If lean-snake
 # is in a different directory, give its path:
 #   make sloc LEAN_SNAKE=/path/to/lean-snake
