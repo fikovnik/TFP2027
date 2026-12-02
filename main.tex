@@ -218,31 +218,110 @@ stack that is small enough to understand as a whole, so that others can
 use it as a starting point for their experiments.
 
 % ---------------------------------------------------------------------------------------------
-\section{The Computer}\label{sec:hardware}
+\section{Instruction Set Architecture}\label{sec:isa-arch}
 
-We first fix the two boundaries of the computer, the chip below and the instruction set above.
-We then write circuits as Lean values, join them into a 16-bit stack processor, prove that it
-implements the instruction set, and connect it to a display and buttons.
+We start with the description of the hardware platform. The properties
+of the chip we have chosen restricts the design space for our
+architecture. We discuss these constraints and with them design the
+instruction set which is the interfaces between the hardware and the
+software.
 
 % ---------------------------------------------------------------------------------------------
-\subsection{Hardware}\label{sec:fpga}
+\subsection{Physical Hardware}\label{sec:fpga}
 
-A field-programmable gate array (FPGA)~\cite{kuon2008fpga} is a chip whose circuit is chosen
-after manufacture, by a configuration file called the \emph{bitstream}. Our chip, the Lattice
-iCE40HX1K,\footnote{iCE40 LP/HX Family Data Sheet, FPGA-DS-02029-4.3,
-\url{https://www.latticesemi.com/view_document?document_id=49312}.} is one of the smallest. It sits
-on an Olimex iCE40HX1K-EVB
-board,\footnote{\url{https://www.olimex.com/Products/FPGA/iCE40/iCE40HX1K-EVB/}.} to which we add
-four buttons, next to the two that it has, and a $320\times240$ color display with an ILI9341
-controller on a serial (SPI) interface. Together they cost less than 40\,USD. Everything is open: the board is open-source hardware, and the
-tools from Verilog to the bitstream, Yosys, nextpnr, and Project IceStorm~\cite{shah2019yosys},
-are open-source software.
+A field-programmable gate array (FPGA)~\cite{kuon2008fpga} is a chip
+whose circuit that can be reconfigurable after it has been
+manufactured. It consists of a grid of interconnected logical cells
+(LC) that can be programmed using a hardware description language
+(HDL). Our chip, the Lattice iCE40HX1K,\footnote{iCE40 LP/HX Family
+Data Sheet, FPGA-DS-02029-4.3,
+\url{https://www.latticesemi.com/view_document?document_id=49312}.} is
+one of the smallest with only 1280 LCs. It sits on an Olimex
+iCE40HX1K-EVB development
+board,\footnote{\url{https://www.olimex.com/Products/FPGA/iCE40/iCE40HX1K-EVB/}.}
+to which we add four buttons, next to the two that it has, and a
+$320\times240$ color display with an ILI9341 controller on a serial
+(SPI) interface. Together the hardware components cost less than
+40\,USD. The interesting part of Olimex is that the board hardware as
+well as the tools from Verilog to the bitstream are open source.
 
-Two properties of the chip shape the design. It is small, with 1280 logic cells, so a stack of 256
-words cannot live in flip-flops (it would need 4096) and goes into one of its 16 block RAMs of
-4\,kbit. And a block RAM is synchronous: it takes an address at a clock edge and gives the word
-only after that edge, so a circuit cannot compute an address and use its word in the same clock
-cycle.
+% ---------------------------------------------------------------------------------------------
+\subsection{Constraints}\label{sec:constraints}
+
+The chip LCs are lookup tables with four inputs and one flip-flop. It
+has 16 block RAMs of 4\,kbit, which together hold 4,096 16-bit words.
+These two numbers decide three choices of the design: the kind of
+processor, the place of its stack, and the number of clock cycles of
+an instruction.
+
+\paragraph{Stack machine.}
+The original Hack computer from nand2tetris is a register machine with
+an address register and a single data register. Its processor is
+smaller than ours, but the cost returns in the code. The code of a
+nested expression must save intermediate values in the RAM. The ALU
+has no operation that gives the truth value of a comparison, so each
+\lean{==} or \lean{<} becomes a conditional jump between labels. And
+there is no call instruction, so the code of a call stores the return
+address itself. The book hides this behind a virtual stack machine
+with its stack in the RAM, where each operation expands into many Hack
+instructions.
+
+Code size matters because the block RAMs are all the memory of our
+computer. In the 4096 words, we need to fit both program and data. In
+a small experiment, compiling a part of the game directly to Hack
+instructions gave code 2.1x larger than ours, and compiling it through
+the book's virtual stack machine gave code 9.8x larger. At these
+ratios, the game could easily exceed the memory. Schr\"oder's
+Hack~\cite{schroeder-nand2tetris-fpga} that targets the same FPGA
+avoids this limit. It keeps only a boot loader in a block RAM and runs
+the program from a static RAM chip outside of the FPGA. To keep it
+simple we decided against that. The outside memory has no clock, so
+the proofs would need a second model of a memory.
+
+Therefore, we make the stack machine in the hardware. The code of an
+expression leaves its value on the stack, and a comparison, a call,
+and a return are one instruction each. The compiler does not need to
+allocates registers. The proofs are simpler since the stack and the
+data memory are separate parts of the state.
+
+\paragraph{Memory.}
+Outside the block RAMs, the only storage of the chip is the flip-flop
+of a logic cell, which holds one bit. Following the \emph{from
+scratch} principle, we should use these flip-flops for the memory.
+However, with 1280 LCs, we would quickly run out of cell. Even a stack
+of 32 words would take 512 cells before the logic that selects a word.
+Therefore, we deviate here from first principles and instead use the
+16 block RAMs available in the chip. We partition them into a ROM of
+2048 words for the program, 1024 words for the data, and 256 words for
+the stack (leaving three blocks unused). Every word that the processor
+does not keep in a register now comes from a block RAM: the
+instruction, the stack words, and the data.
+
+\paragraph{Clock.}
+A block RAM is synchronous: it takes an address at a clock edge and
+gives the word only after that edge, so a circuit cannot compute an
+address and use its word in the same clock cycle. A processor with one
+cycle for each instruction must therefore send the addresses of the
+next instruction to the memories before its registers hold them. It
+must also correct a read at an edge that writes the same word, for
+which the chip defines no result. In Schr\"oder's Hack, the memories
+are written without a clock, and the synthesis tool changes the
+circuit when it maps them to block RAMs. It gives each memory the next
+value of its address register and adds a bypass for a read that meets
+a write. We cannot rely on this. The added logic would be either
+outside our proofs or a part of our circuit, and then the proof needs
+an invariant on the output of each memory, which for example does not
+hold at power-on.
+
+Instead, we give each instruction two clock cycles. A fetch cycle
+sends the addresses to the memory and writes nothing. An execute cycle
+uses the words that come back and writes. No word is read at an edge
+that writes it. This makes the circuit and its proof simple. It also
+halves the speed. Against Hack it costs little. The stack code is
+short and Hack has the same delay in its instruction set. A load takes
+two instructions: one for the address and one for the read. One frame
+of the Snake experiment takes 158 clock cycles on our machine, 149
+with the direct compiler to Hack, and 656 through the virtual machine.
 
 % ---------------------------------------------------------------------------------------------
 \subsection{The Instruction Set}\label{sec:isa}
@@ -250,11 +329,14 @@ cycle.
 \begin{table}[t]
 \caption{The 13 instruction forms and their words. The stack effect shows the top words before and
 after the instruction, with the top word on the right. Each instruction except \lean{jmp},
-\lean{jz}, \lean{call}, and \lean{ret} sets $\lean{pc} := \lean{pc} + 1$.}
+\lean{jz}, \lean{call}, and \lean{ret} sets $\lean{pc} := \lean{pc} + 1$. The eight words of
+\lean{alu op} are, in this order, those of \lean{add}, \lean{sub}, \lean{and}, \lean{or},
+\lean{not}, \lean{shr}, \lean{eq}, and \lean{ltu}, where \lean{not} and \lean{shr} have one
+operand.}
 \label{tab:isa}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{9pt}
+\setlength{\tabcolsep}{5pt}
 \begin{tabular}{@{}lll@{}}
 \toprule
 Instruction & Word & Effect\\
@@ -264,16 +346,7 @@ Instruction & Word & Effect\\
 \lean{jz o} & \lean{0010 oooo oooo oooo} & \lean{( v -{}- )}, if \lean{v = 0} then \lean{pc := pc + o}\\
 \lean{call a} & \lean{0011 aaaa aaaa aaaa} & \lean{( -{}- pc+1 )}, \lean{pc := a}\\
 \lean{swa p} & \lean{0100 pppp pppp pppp} & \lean{( v -{}- )}, \lean{ram[p] := v}\\
-\midrule
-\lean{add} & \lean{0000 0000 0000 0001} & \lean{( a b -{}- a+b )}\\
-\lean{sub} & \lean{0000 0000 0000 0010} & \lean{( a b -{}- a-b )}\\
-\lean{and} & \lean{0000 0000 0000 0011} & \lean{( a b -{}- a\&b )}, bitwise\\
-\lean{or} & \lean{0000 0000 0000 0100} & \lean{( a b -{}- a|b )}, bitwise\\
-\lean{not} & \lean{0000 0000 0000 0101} & \lean{( b -{}- \textasciitilde b )}, bitwise\\
-\lean{shr} & \lean{0000 0000 0000 0110} & \lean{( b -{}- b>{}>1 )}\\
-\lean{eq} & \lean{0000 0000 0000 0111} & \lean{( a b -{}- a=b )}\\
-\lean{ltu} & \lean{0000 0000 0000 1000} & \lean{( a b -{}- a<b )}\\
-\midrule
+\lean{alu }\emph{op} & \lean{0000 0000 0000 0001--1000} & \lean{( a b -{}- a }\emph{op}\lean{ b )} or \lean{( b -{}- }\emph{op}\lean{ b )}\\
 \lean{nop} & \lean{0000 0000 0000 0000} & \\
 \lean{drop} & \lean{0000 0000 0000 1001} & \lean{( b -{}- )}\\
 \lean{dup} & \lean{0000 0000 0000 1010} & \lean{( b -{}- b b )}\\
@@ -286,11 +359,9 @@ Instruction & Word & Effect\\
 \end{table}
 
 The instruction set is the contract between the hardware and the compiler: we prove that the
-hardware implements it, and that the compiler is correct against it. We chose a stack machine to
-keep both proofs small. The code of an expression leaves its value on the stack, so the compiler
-allocates no registers. Its proof never has to show that a temporary value leaves the variables
-intact, since the stack and the data memory are separate parts of the state.
-The hardware keeps the top two stack words in registers and decodes no register fields. The price is
+hardware implements it, and that the compiler is correct against it.
+The hardware keeps the top two stack words in registers and decodes no register fields. The price of
+a stack machine (Sect.~\ref{sec:constraints}) is
 a stack memory with its pointer, more instructions for a simple statement (\lean{x = x + y} takes
 six), and one side condition, with which this section ends.
 
@@ -301,17 +372,16 @@ the same at every address, while \lean{call} has the absolute address of a proce
 \lean{swa} writes to a fixed address, which is the form of every assignment to a variable
 (Sect.~\ref{sec:core}). The second group, \lean{alu op}, gives the eight operations of the ALU,
 which reads the operation from the low three bits of the word. Of these, \lean{add} and \lean{sub}
-wrap modulo $2^{16}$, \lean{shr} shifts in a 0, and \lean{eq} and \lean{ltu} push 1 or 0, where
+wrap modulo $2^{16}$, \lean{and}, \lean{or}, and \lean{not} work on each bit, \lean{shr} shifts
+right by one bit and shifts in a 0, and \lean{eq} and \lean{ltu} push 1 or 0, where
 \lean{ltu} compares unsigned numbers. The last group holds \lean{nop}, three instructions that
 shuffle the stack, a load and a store at a computed address (\lean{lw} and \lean{sw}), and the
 return from a call (\lean{ret}), which takes the return address from below the result, so the result
 stays on top.
 
-Because the program is in a block RAM, the ROM, an instruction word arrives only one clock edge
-after its address (Sect.~\ref{sec:fpga}). Each instruction therefore takes two clock cycles: one
-sends addresses to the three memories (the ROM, the stack memory, and the RAM), and one uses the
-words that come back. This halves the speed, but it keeps the circuit and its proof simple
-(Sect.~\ref{sec:machine}), and it also shapes the instruction set. Since the memories read before
+The two clock cycles of an instruction (Sect.~\ref{sec:constraints}) also shape the instruction
+set. The fetch cycle sends addresses to the three memories (the ROM, the stack memory, and the
+RAM), and the execute cycle uses the words that come back. Since the memories read before
 the instruction is decoded, the stack memory always returns the third stack word, the one below
 the two registers, and no instruction may make the stack more than one word shorter. This is why
 \lean{sw} keeps its address on the stack, at the cost of a \lean{drop} after a store to a computed
@@ -327,6 +397,13 @@ the words that the instruction reads (the left side of its stack effect in Table
 and after it, at most 255 words. The hardware proof assumes the stack condition, the compiler
 guarantees it (Sect.~\ref{sec:compiler}), and the end-to-end theorem turns it from a premise into a
 conclusion (Sect.~\ref{sec:e2e}).
+
+% ---------------------------------------------------------------------------------------------
+\section{The Computer}\label{sec:hardware}
+
+We now show how the instruction set can be built as a circuit
+implemented as Lean values. Then we discuss the verification
+strategies and how to connect the computer to a display and buttons.
 
 % ---------------------------------------------------------------------------------------------
 \subsection{Circuits as Functional Programs}\label{sec:circuits}
@@ -584,7 +661,7 @@ state. Both are inductions on the syntax, and each case composes one lemma for e
 its code. An induction on the frames gives the times $t_k$, and since the triples also say that no
 instruction they run is at the start of the frame loop, the machine is there exactly at these
 times. The proof is short, \SlocCompilerProof lines, for the reason that made us choose a stack
-machine (Sect.~\ref{sec:isa}): the temporaries live on the stack, apart from the variables in the
+machine (Sect.~\ref{sec:constraints}): the temporaries live on the stack, apart from the variables in the
 RAM.
 
 \subsection{The Source Language}\label{sec:lang}
