@@ -155,8 +155,10 @@ hardware includes a CPU, RAM, and an instruction set. The software
 includes a language, a compiler, and a small I/O library. Within each
 part, layers build on one another, and proofs connect them. As in
 nand2tetris, we start from scratch, defining the circuits from NAND
-gates only. The implementation uses only the Lean core library and
-Lean's standard axioms, without Mathlib, an SMT solver, or bit-blasting.
+gates only.\footnote{In nand2tetris, the data flip-flop is a second
+primitive, next to the NAND gate. So it in our design.} The
+implementation uses only the Lean core library and Lean's standard
+axioms, without Mathlib, an SMT solver, or bit-blasting.
 
 \paragraph{The result.}
 Fig.~\ref{fig:prototype} shows the prototype running a game of Snake
@@ -288,12 +290,13 @@ data memory are separate parts of the state.
 Outside the block RAMs, the only storage of the chip is the flip-flop
 of a logic cell, which holds one bit. Following the \emph{from
 scratch} principle, we should use these flip-flops for the memory.
-However, with 1280 LCs, we would quickly run out of cell. Even a stack
+However, with 1280 LCs, we would quickly run out of cells. Even a stack
 of 32 words would take 512 cells before the logic that selects a word.
 Therefore, we deviate here from first principles and instead use the
-16 block RAMs available in the chip. We partition them into a ROM of
-2048 words for the program, 1024 words for the data, and 256 words for
-the stack (leaving three blocks unused). Every word that the processor
+16 block RAMs available in the chip. From them we build three separate
+memories, each with its own address: a ROM of 2048 words for the
+program, a RAM of 1024 words for the data, and a stack memory of 256
+words (leaving three blocks unused). Every word that the processor
 does not keep in a register now comes from a block RAM: the
 instruction, the stack words, and the data.
 
@@ -359,43 +362,60 @@ Instruction & Word & Effect\\
 \end{table}
 
 The instruction set is the contract between the hardware and the compiler: we prove that the
-hardware implements it, and that the compiler is correct against it.
-The hardware keeps the top two stack words in registers and decodes no register fields. The price of
-a stack machine (Sect.~\ref{sec:constraints}) is
-a stack memory with its pointer, more instructions for a simple statement (\lean{x = x + y} takes
-six), and one side condition, with which this section ends.
+hardware implements it, and that the compiler is correct against it. Each instruction is thus a
+case in both proofs and a part of the circuit, so we want few instructions that are simple to
+decode and to execute. Four decisions serve this aim.
+\begin{enumerate}
+\item \emph{Simple decoding.} An instruction is one 16-bit word. The
+  most significant bit marks a \lean{push}, which leaves 15 bits for
+  its constant. For the rest, the four most significant bits select
+  the instruction and the remaining 12 bits hold an operand, enough to
+  reach every word of each memory.
+\item \emph{No registers.} The operands of an instruction are
+  always the top two words of the stack, which the hardware keeps in
+  two registers.
+\item \emph{Direct ALU operations.} The three least significant bits
+  of the ALU instruction word select an operation. They are passed to
+  the ALU as they are. The comparisons push 1 or 0, so they don't need
+  a jump.
+\item \emph{The same two cycles for every instruction.} The fetch
+  cycle sends addresses to the three memories (the ROM, the stack
+  memory, and the RAM), and the execute cycle uses the words that come
+  back (Sect.~\ref{sec:constraints}). Since the memories read before
+  the instruction is decoded, the stack memory always returns the
+  third stack word, the one below the two registers, and no
+  instruction may make the stack more than one word shorter. This is
+  why \lean{sw} keeps its address on the stack, at the cost of a
+  \lean{drop} after a store to a computed address.
+\end{enumerate}
 
-Table~\ref{tab:isa} lists the 13 instruction forms in three groups. The five forms of the first
-group carry an operand in the word. A \lean{push} has 15 bits for its constant, because the top bit
-marks the form. The jumps \lean{jmp} and \lean{jz} add an offset to \lean{pc}, so a block of code is
-the same at every address, while \lean{call} has the absolute address of a procedure. The store
-\lean{swa} writes to a fixed address, which is the form of every assignment to a variable
-(Sect.~\ref{sec:core}). The second group, \lean{alu op}, gives the eight operations of the ALU,
-which reads the operation from the low three bits of the word. Of these, \lean{add} and \lean{sub}
-wrap modulo $2^{16}$, \lean{and}, \lean{or}, and \lean{not} work on each bit, \lean{shr} shifts
-right by one bit and shifts in a 0, and \lean{eq} and \lean{ltu} push 1 or 0, where
-\lean{ltu} compares unsigned numbers. The last group holds \lean{nop}, three instructions that
-shuffle the stack, a load and a store at a computed address (\lean{lw} and \lean{sw}), and the
-return from a call (\lean{ret}), which takes the return address from below the result, so the result
-stays on top.
+Table~\ref{tab:isa} lists the 13 instructions. The first five carry an
+operand in the word. The jumps \lean{jmp} and \lean{jz} add an offset
+to \lean{pc}, so a block of code is the same at every address, while
+\lean{call} has the absolute address of a procedure. The store
+\lean{swa} writes to a fixed address. Of the eight operations of
+\lean{alu op}, \lean{add} and \lean{sub} wrap modulo $2^{16}$,
+\lean{and}, \lean{or}, and \lean{not} work on each bit, \lean{shr}
+shifts right by one bit and shifts in a 0, and \lean{eq} and
+\lean{ltu} push 1 or 0 based on the result of unsigned compare. The
+remining instructions are \lean{nop}, stack shuffle, a load and a
+store at a computed address (\lean{lw} and \lean{sw}), and the return
+from a call (\lean{ret}), which takes the return address from below
+the result, so the result stays on top.
 
-The two clock cycles of an instruction (Sect.~\ref{sec:constraints}) also shape the instruction
-set. The fetch cycle sends addresses to the three memories (the ROM, the stack memory, and the
-RAM), and the execute cycle uses the words that come back. Since the memories read before
-the instruction is decoded, the stack memory always returns the third stack word, the one below
-the two registers, and no instruction may make the stack more than one word shorter. This is why
-\lean{sw} keeps its address on the stack, at the cost of a \lean{drop} after a store to a computed
-address.
+The semantics of the instruction set is one total function. Every word
+decodes, an address outside the data memory reads 0, and a pop from
+the empty stack returns 0. A step therefore never fails, and no
+theorem about the machine has to treat an error case.
 
-The semantics of the instruction set is one total function. Every word decodes, an address
-outside the data memory reads 0, and a pop from the empty stack returns 0, so no later statement
-needs an \lean{Option}. Here the semantics and the hardware disagree, at the two ends of the
-stack: for a pop from the empty stack, the hardware returns an old word of a register or of the stack memory, and
-its 8-bit stack pointer cannot count beyond 255 words. The hardware thus implements the
-instruction set only under \emph{the stack condition}: before each instruction, the stack holds
-the words that the instruction reads (the left side of its stack effect in Table~\ref{tab:isa}),
-and after it, at most 255 words. The hardware proof assumes the stack condition, the compiler
-guarantees it (Sect.~\ref{sec:compiler}), and the end-to-end theorem turns it from a premise into a
+Note that the semantics and the hardware disagree. For a pop from the
+empty stack, the hardware returns an old word of a register or of the
+stack memory, and its 8-bit stack pointer cannot count beyond 255
+words. The hardware thus implements the instruction set only under
+\emph{the stack condition}: before each instruction, the stack holds
+the words that the instruction reads, and after it, at most 255 words.
+The hardware proof assumes the stack condition. The compiler needs to
+guarantee it. The end-to-end theorem turns it from a premise into a
 conclusion (Sect.~\ref{sec:e2e}).
 
 % ---------------------------------------------------------------------------------------------
@@ -469,7 +489,9 @@ From these circuits we build the computer of Fig.~\ref{fig:datapath}: \GatesComp
 green, which we prove, and flip-flops and block RAMs in yellow, which we trust. The processor has
 five registers: the program counter \lean{pc}, the stack pointer \lean{sp}, \lean{phase}, which
 tells the two cycles apart, and the top stack words \lean{t} and \lean{n}. These two hold the
-operands of the ALU, so that the stack memory supplies at most the third word, \lean{c}.
+operands of the ALU, so that the stack memory supplies at most the third word, \lean{c}. Each
+register is a row of flip-flops, one for each bit and 53 in all, which take their next values from
+the NAND circuit at each clock edge.
 
 The numbers in the figure follow \lean{add} on a stack with $\lean{c} = 5$, $\lean{n} = 3$, and
 $\lean{t} = 4$. \stepmark{1}~At the edge that ends the fetch cycle, the ROM returns the
