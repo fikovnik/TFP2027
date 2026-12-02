@@ -423,9 +423,8 @@ conclusion (Sect.~\ref{sec:e2e}).
 \section{The Computer}\label{sec:hardware}
 
 We now build the instruction set as a circuit of NAND gates represented by Lean values.
-First, we define the circuit representation and its combinational building blocks.
-Next, we present the two-cycle processor architecture.
-Finally, we state the hardware correctness theorems and explain how the proofs work from single NAND gates up to multi-cycle runs.
+We define the circuit language, the two-cycle processor, and memory-mapped I/O.
+We then prove that the circuit implements the instruction set, and finish with the assembler.
 
 % ---------------------------------------------------------------------------------------------
 \subsection{Circuits as Functional Programs}\label{sec:circuits}
@@ -506,217 +505,121 @@ Four combinational layers sit above single gates:
 
 \begin{figure}[tbp]
 \centering
-\includegraphics[width=0.95\textwidth]{figures/datapath.pdf}
-\caption{The computer as a schematic, and below it one instruction in time: an \lean{add} at
-the address 20, on a stack with top $\lean{t} = 4$, next $\lean{n} = 3$, and third word
-$\lean{c} = 5$. The numbers mark the same steps in the two parts.}
+\includegraphics[width=\textwidth]{figures/datapath-v3.pdf}
+\caption{Overview of the computer (top) and the two-cycle execution of an \lean{add} instruction (bottom). Solid green blocks are proved combinational NAND circuits. Dashed yellow blocks are trusted flip-flops and synchronous block RAMs.}
 \label{fig:datapath}
-\vspace{3pt}
-\small
-% The steps are below the caption, not in it, because a caption cannot contain a table.
-\begin{tabular}{@{}c@{\hspace{6pt}}p{\dimexpr\textwidth-2.4em\relax}@{}}
-\stepmark{1} & Each memory reads one word: the ROM the instruction at \lean{pc} (here
-  \lean{add}), the stack memory the third stack word, and the data memory the word at
-  \lean{t}.\\
-\stepmark{2} & The decoder turns the instruction into four select codes.\\
-\stepmark{3} & The codes select the next \lean{pc}, \stepmark{4}~the next \lean{sp} and
-  \lean{n}, and \stepmark{5}~the next \lean{t}.\\
-\stepmark{6} & The range logic splits data addresses between RAM and ports (not used here).
-\end{tabular}
 \end{figure}
 
-Fig.~\ref{fig:datapath} shows the \GatesComputer NAND gates that form
-the computer. Green blocks are proved circuits. Yellow flip-flops and
-block RAMs belong to the trusted base.
+Fig.~\ref{fig:datapath} shows the computer built from \GatesComputer NAND gates.
+Solid green blocks are proved combinational circuits.
+Dashed yellow blocks are trusted flip-flops and synchronous block RAMs.
 
-The processor has five registers: \lean{pc}~(12 bits), \lean{sp}~(8),
-\lean{phase}~(1), and the top two stack words \lean{t}~(16) and
-\lean{n}~(16). These five registers occupy 53 flip-flops. During each
-clock cycle, the NAND circuit computes the next value of every
-register and every memory write signal. At the clock edge, the
-flip-flops and block RAMs store those values.
+The processor holds five registers: the program counter \lean{pc}~(12 bits), the stack pointer \lean{sp}~(8 bits), the cycle flag \lean{phase}~(1 bit), and the top two stack words \lean{t} and \lean{n}~(16 bits each).
+Together they occupy 53 flip-flops.
+The top two stack words stay in registers while deeper words live in the 256-word stack RAM, with the third word at address $\lean{sp} - 1$.
+This layout keeps stack RAM addressing uniform: hardware always reads at $\lean{sp} - 1$ and writes \lean{n} at \lean{sp}, with no special case for small stacks.
 
-The numbered steps of Fig.~\ref{fig:datapath} trace one instruction
-across its two cycles. At the edge that ends the fetch cycle, all
-three memories read one word (step~1) and nothing writes. During the
-execute cycle, the circuit computes the next state (steps~2 to~6) and
-commits register and memory updates at its closing edge. Step~6 maps
-\lean{0x000}--\lean{0x3FF} to the 1024-word RAM and
-\lean{0x400}--\lean{0x403} to four port registers. Three registers
-drive outputs (display control, serial data, serial clock), and one
-reads the buttons.
+Each instruction executes in two clock cycles, shown at the bottom of Fig.~\ref{fig:datapath}.
+At the edge that ends the fetch cycle ($\lean{phase} = 0$), all three block RAMs read one word (\lean{rom[pc]}, \lean{stk[sp-1]}, and \lean{ram[t]}) into their output registers and nothing writes.
+During the execute cycle ($\lean{phase} = 1$), the combinational circuits decode the instruction, run the ALU, and select the next registers and writes.
+At the closing edge, the flip-flops and memories commit those updates, the input port captures the button pins, and \lean{phase} flips back to 0.
+Address logic routes \lean{0x000}--\lean{0x3FF} to the 1,024-word data RAM and \lean{0x400}--\lean{0x403} to four memory-mapped port registers (Sect.~\ref{sec:io}).
 
-We do not write the decoder (step~2) by hand. Lean builds it from two
-existing definitions: the ISA function \lean{decode} and a table
-\lean{Sel.ofInstr} that gives the four select codes of each
-instruction. Two \lean{select} trees turn bits 15--12 (kind) and bits
-3--0 (operation) into constant leaves evaluated directly from
-\lean{decode}. Thus the instruction encoding lives in only one place.
-These trees account for 1020 of the \GatesCpu NAND gates in the CPU.
-Synthesis strips every gate with constant inputs and shrinks the
-decoder to 22 logic cells.
-
-% ---------------------------------------------------------------------------------------------
-\subsection{Proving the Computer}\label{sec:hw-proof}
-
-The hardware proof spans \SlocFigCircuitProof lines of circuit proofs (\SlocFigCircuitThms theorems) and \SlocCycleProof lines of cycle-model proofs (\SlocCycleThms theorems).
-It relies only on Lean's standard axioms, with no SMT solver or bit-blaster.
-
-\paragraph{What is proven and why.}
-A state $s \in \lean{Computer.State}$ holds registers \lean{regs}, three memory read latches (\lean{ir}, \lean{c}, \lean{m}), stack and data memories (\lean{stk}, \lean{ram}), and four port registers \lean{io}.
-Each clock edge (\lean{Computer.tick}) runs a combinational step function on $s$ and button word $x$.
-It then updates all flip-flops and memories from pre-edge reads.
-Iterating \lean{tick} over an edge-indexed input stream $x : \mathbb{N} \to \mathrm{Word}$ gives \lean{Computer.run}.
-Wrapping the \GatesComputer-gate \lean{computer} circuit as a word-level step function gives \lean{Computer.fn}.
-
-With $r = s.\lean{regs}$, the abstraction map \lean{State.abs} reads a hardware state as an ISA state:
-\begin{align*}
-  s.\lean{abs} &\triangleq
-  \bigl\langle
-    r.\lean{pc},\;
-    \mathrm{take}\bigl(r.\lean{sp},\;
-      r.\lean{t} :: r.\lean{n} :: \lean{below}\;s.\lean{stk}\;r.\lean{sp}\bigr), \\
-    &\qquad \lean{data}\;s.\lean{ram}\;s.\lean{io}
-  \bigr\rangle.
-\end{align*}
-Here \lean{below} lists stack RAM words from $\lean{sp} - 1$ down to $0$, and \lean{take} drops stale register contents when $\lean{sp} < 2$.
-Storing the third stack word at $\lean{stk}[\lean{sp} - 1]$ keeps stack RAM addressing uniform.
-Hardware always reads $\lean{sp} - 1$ and writes $\lean{sp}$, with no special case for small stacks.
-The map \lean{data} returns \lean{ram} below 1024, \lean{io} at 1024--1027, and 0 above.
-Let $P(\lean{pc}) \triangleq \mathit{rom}(\mathrm{trunc}_{11}(\lean{pc}))$ lift a 2048-word ROM to an ISA program.
-The function \lean{Ports.run} iterates \lean{Isa.step} on 1028 data words and writes the world's input into \lean{0x403} after each instruction.
-Given $\mathit{rom} : \mathrm{BV}_{11} \to \mathrm{Word}$, $x : \mathbb{N} \to \mathrm{Word}$, and $s : \lean{Computer.State}$, write $x'(i) \triangleq x(2i + 1)$ and
-\[
-  C(e) \triangleq \lean{Computer.run}\;\lean{Computer.fn}\;\mathit{rom}\;x\;s\;e.
-\]
-
-\begin{theorem}[\lean{Hw.run\_computer}]
-\label{thm:hw}
-If $s.\lean{regs.phase} = \lean{false}$ and
-\[
-  \forall j < k,\; \lean{StackOk}\;255\;P\;1028\;(\lean{Ports.run}\;P\;x'\;s.\lean{abs}\;j),
-\]
-then $(C(2k)).\lean{abs} = \lean{Ports.run}\;P\;x'\;s.\lean{abs}\;k$.
-\end{theorem}
-
-\begin{theorem}[\lean{Hw.run\_io\_odd}]
-\label{thm:hw-odd}
-If $s.\lean{regs.phase} = \lean{false}$, then for every $k \in \mathbb{N}$,
-$(C(2k + 1)).\lean{io} = (C(2k)).\lean{io}$.
-\end{theorem}
-
-Every premise and theorem closes a concrete loophole.
-First, Theorem~\ref{thm:hw} assumes only $s.\lean{regs.phase} = \lean{false}$ and leaves the read latches \lean{ir}, \lean{c}, and \lean{m} arbitrary, because \lean{State.abs} ignores them.
-At power-on, the FPGA leaves block RAM read latches undefined.
-Because the first cycle is always a fetch, it overwrites all three latches before the first execute cycle reads them (\lean{start\_abs\_read}).
-
-Second, \lean{StackOk~255} closes both ends of the ISA--hardware mismatch.
-On underflow, hardware reads stale registers or stack RAM instead of 0.
-For example, \lean{sw} on a one-word stack writes to a stale address rather than 0.
-On overflow, the 8-bit \lean{sp} wraps modulo 256: pushing at $\lean{sp} = 255$ sets $\lean{sp} + 1 = 0$ and empties the abstract stack.
-A standalone lemma \lean{Isa.step\_frame} in \lean{Isa.lean} tests the operand-count table \lean{Instr.needs}.
-If any entry is too small, that proof fails.
-
-Third, $x'(i) = x(2i + 1)$ fixes exact input timing.
-The fetch edge $2i$ ignores the button pins so \lean{lw} during the execute cycle reads the pre-instruction port state.
-Only the execute edge $2i + 1$ latches $x(2i + 1)$ into port~3 (\lean{0x403}), matching \lean{Ports.step}.
-
-Fourth, Theorem~\ref{thm:hw} observes the machine only at even clock edges $2k$.
-Without Theorem~\ref{thm:hw-odd}, output pins can glitch to arbitrary values on odd fetch edges $2k + 1$ and corrupt the serial display.
-Theorem~\ref{thm:hw-odd} rules out fetch-edge glitches unconditionally, even without \lean{StackOk}.
-Theorem~\ref{thm:hw} is also an equation for every $k$.
-It proves progress rather than mere safety: $2k$ clock edges always execute $k$ instructions.
-In \lean{Main.lean} (Sect.~\ref{sec:e2e}), the compiler proof discharges \lean{StackOk~255} for every $j$ and turns that premise into a conclusion.
-
-\paragraph{How the proof works.}
-Two obstacles defeat a direct proof.
-First, unfolding NAND gates into Boolean formulas duplicates shared wires at every fan-out.
-For \lean{fullAdder} alone, the unfolded sum mentions \lean{a} nine times, and each higher level multiplies copies again.
-Second, reasoning about clock edges, block RAM latency, and stack pointers over \GatesComputer NAND gates tangles combinational logic with time.
-The proof avoids both traps by separating into five layers, each hiding one source of complexity.
-
-\emph{1. Compositional circuits and typed buses (\lean{Circuit}, \lean{Gates}, \lean{Bus}).}
-One induction on cells proves that \lean{eval} is a monad morphism into the identity monad (\SlocCircuitProof lines):
-\[
-  \lean{eval\_bind} : (m \mathbin{\lean{>{}>=}} f).\lean{eval} = (f\;m.\lean{eval}).\lean{eval}.
-\]
-We prove each sub-circuit once and tag its theorem \lean{@[simp]}.
-Every larger proof rewrites with that specification and never unfolds a NAND gate.
-Exhaustive truth tables prove the five basic gates (\lean{inv}, \lean{and2}, \lean{or2}, \lean{xor2}, \lean{mux2}) in \SlocGatesProof lines.
-On \lean{Bus}, four kernel laws (for wire indexing, \lean{ofFn}, \lean{mapM}, and \lean{zipWithM}) relate each output wire to the matching bit of \lean{BitVec}.
-Every bitwise bus gate and wiring function then reduces to bit-extensionality (\lean{ext i; simp}), and only \lean{isZero} needs induction (\SlocBusProof lines).
-Every theorem holds for arbitrary bus width $n$, so one proof serves 16-bit words, 12-bit \lean{pc}, 10-bit RAM, and 8-bit \lean{sp}.
-
-\emph{2. Arithmetic, selectors, and the ALU (\lean{Adder}, \lean{Select}, \lean{Alu}).}
-An 8-row truth table equates \lean{fullAdder} with Lean's \lean{BitVec.adcb}.
-Induction on bus width proves both carry-out and sum of the ripple-carry \lean{adder} (\SlocAdderProof lines).
-Two \lean{BitVec} lemmas (\lean{carry\_concat}, \lean{add\_concat}) split a sum at bit~0, matching the first full adder.
-The tree \lean{select} has one law (\lean{eval\_select}): $(\lean{select}\;s\;f).\lean{eval}$ equals the leaf $(f\;s.\lean{toBitVec}).\lean{eval}$.
-This law removes every multiplexer from downstream proofs.
-With \lean{eval\_select}, \lean{eval\_alu} (\SlocAluProof lines across \lean{Select} and \lean{Alu}) splits the 3-bit opcode into eight cases with zero multiplexers.
-Three small subtraction lemmas close \lean{sub}, \lean{eq}, and \lean{ltu} for all widths $n$.
-
-\emph{3. Erasing the gates (\lean{Cpu}, \lean{Computer}).}
-To separate gates from time, we define a word-level \emph{cycle model} (\lean{Hw.cycle}, \lean{Computer.cycle}) in \lean{Cycle.lean}.
-It specifies the next registers and memory controls of one cycle, with one line per instruction and no gates.
-First, \lean{eval\_decoder} proves the decoder for all $2^{16}$ instruction words without enumerating them.
-A helper \lean{sel\_kind} shows that words with non-zero kind (bits 15--12) produce select codes independent of their 12-bit operand.
-This collapses 65,536 words to the two 16-entry tables of \lean{select}.
-Second, \lean{eval\_cpu} (\SlocCpuProof lines total in \lean{Cpu.lean}) equates the \GatesCpu-gate CPU to \lean{Hw.cycle}.
-The fetch case closes by \lean{simp}.
-On execute, splitting the goal directly loses the link between decoded operands and bit slices of \lean{ir}.
-Instead, the proof splits on the defining equation of \lean{decode} (22 cases) and closes each with \lean{eval\_decoder} and \lean{eval\_alu}.
-Third, \lean{eval\_computer} wraps \lean{eval\_cpu} with the address-range tests (\lean{eval\_range}), the shared $\lean{sp} - 1$ adder, and the port-write multiplexers.
-For port~3, \lean{eval\_cpu} shows that \lean{dataWe} stays false during fetch cycles, so port~3 updates only on execute edges.
-Finally, \lean{Computer.fn\_eq} proves $\lean{Computer.fn} = \lean{Computer.cycle}$.
-From this point on, no NAND gate appears in any proof.
-
-\emph{4. Two-cycle ISA simulation (\lean{Cycle.lean}).}
-The main sequential theorem \lean{Computer.tick\_tick} (\SlocCycleProof lines total in \lean{Cycle.lean}) handles two cycles at once.
-From $\lean{phase} = \lean{false}$, two edges of \lean{Computer.cycle} equal one \lean{Ports.step} under \lean{StackOk~255} and restore $\lean{phase} = \lean{false}$.
-Every instruction follows one of three stack patterns: \lean{grow}, \lean{keep}, or \lean{shrink}.
-Two stack-memory lemmas handle pointer changes.
-The lemma \lean{grow\_eq} uses $\lean{sp} < 255$ to prevent 8-bit wrap and shows that writing at \lean{sp} preserves words below \lean{sp} (\lean{below\_write}).
-The lemma \lean{shrink\_eq} uses $0 < \lean{sp}$ to prevent underflow and rejoins $\lean{stk}[\lean{sp} - 1]$ with the stack below it.
-Three lemmas (\lean{read\_data}, \lean{write\_data}, \lean{data\_world}) match the split RAM and port array to the flat 1028-word ISA space by modular arithmetic.
-One subtlety forces splitting \lean{alu} into all eight operations (20 cases total).
-When $\lean{sp} = 1$, \lean{Isa.step} pops 0 for the second operand while hardware passes stale register \lean{n}.
-Unfolding \lean{AluOp.eval} shows that \lean{not} and \lean{shr} ignore it.
-Rewriting $\lean{sp} = j + \lean{needs}$ lets \lean{take} and \lean{pop} reduce symbolically, so \lean{rfl} closes every case.
-
-\emph{5. Induction over clock edges (\lean{Computer.lean}).}
-Both top-level theorems start with \lean{rw [Computer.fn\_eq]}, which trades all \GatesComputer NAND gates for \lean{Computer.cycle}.
-Each then inducts on $k$ while generalizing state $s$ and stream $x$ (\SlocComputerProof lines total in \lean{Computer.lean}).
-Theorem~\ref{thm:hw} applies \lean{tick\_tick} at each step to thread $\lean{phase} = \lean{false}$ and shift $x$ by two edges.
-Rewriting the shifted \lean{StackOk} hypothesis with the step equation avoids unfolding two ticks.
-Theorem~\ref{thm:hw-odd} closes the base case with \lean{tick\_fetch}, since a fetch edge keeps \lean{io}.
-Its inductive step applies \lean{tick\_phase} twice to flip \lean{phase} back to \lean{false}.
+We do not write the decoder by hand.
+Lean builds it directly from the ISA decoding function and a small table of control codes per instruction.
+Two selector trees inspect bits 15--12 (kind) and bits 3--0 (operation) and evaluate constant leaves from the ISA decoder.
+Thus the instruction encoding lives in one place.
+These trees hold 1,020 of the \GatesCpu NAND gates in the CPU, yet synthesis strips gates with constant inputs and shrinks the decoder to 22 logic cells.
 
 % ---------------------------------------------------------------------------------------------
 \subsection{Input and Output}\label{sec:io}
 
-% The computer still has to draw on the display and read the buttons. We added no input or output
-% instructions for this, because each would change the semantics, the processor, and their proofs.
-% Instead, the four data words after the RAM are \emph{ports}: three outputs whose bits drive the
-% pins of the display and of two LEDs, and one input with the state of the buttons. A store to an
-% output port is a \emph{port write}. The instruction set with ports is thus the plain one with 1028
-% data words, where the environment writes the buttons into the input port after each step.
+The computer still has to draw on the display and read the buttons.
+We added no input or output instructions, because each would complicate the ISA semantics, the decoder, the processor, and their proofs.
+Instead, the four data words directly above RAM (\lean{0x400}--\lean{0x403}) are \emph{ports}: three outputs whose bits drive the display and two LEDs, and one input holding the buttons.
+A store to an output port is a \emph{port write}, while addresses above \lean{0x403} read as 0 and ignore writes.
+The instruction set with ports is thus the plain ISA over 1,028 data words, where the environment writes the button state into the input port after each instruction.
 
-% The program sends each bit to the display itself, by writing a data port and pulsing a clock
-% port. A transmitter in hardware would be several times faster, but it would work in the
-% background, and a program that wrote the next byte too early would still be a correct program of
-% the instruction set. We prefer that the work of an instruction ends with the instruction, so the
-% state between two instructions is always a state of the instruction set.
+The program sends each bit to the display itself by writing a serial data port and pulsing a clock port.
+A hardware transmitter would be several times faster, yet it would work in the background across multiple instructions.
+A program that wrote the next byte too early would still satisfy the ISA semantics while corrupting the display.
+Driving the pins directly ensures that every instruction finishes its I/O work before the next begins, so the state between instructions is always a plain ISA state.
 
-% The hardware proof also covers the ports: after $2k$ clock edges, the port registers hold the
-% ports of the instruction-set state after $k$ instructions, and a fetch edge never changes them, so
-% an output pin is stable during both cycles of an instruction. The visible behavior of a run is thus
-% the sequence of its port writes (Sect.~\ref{sec:e2e}), and the display itself and the real time
-% between two port writes are outside the proofs. In short, the circuit of NAND gates runs the
-% program as the instruction set says if every instruction satisfies the stack condition, and
-% Sect.~\ref{sec:software} builds a compiler whose code always does.
+Two timing properties follow from the two-cycle design.
+First, the input port captures the button pins only on the execute edge, not the fetch edge, so a load during the execute cycle reads the pre-instruction button state.
+Second, fetch edges never write to any port register, so output pins stay stable across both cycles of an instruction.
+The next subsection proves both properties down to the NAND gates.
 
+% ---------------------------------------------------------------------------------------------
+\subsection{Proving the Computer}\label{sec:hw-proof}
+
+The hardware proof takes \SlocFigCircuitProof lines of circuit proofs (\SlocFigCircuitThms theorems) and \SlocCycleProof lines of cycle-model proofs (\SlocCycleThms theorems).
+It uses only Lean's standard axioms, with no SMT solver or bit-blaster.
+
+\paragraph{What is proven and why.}
+Proving the hardware against the ISA builds an abstraction barrier for the rest of the stack.
+Once the circuit matches the ISA, neither the compiler proof (Sect.~\ref{sec:software}) nor the game proofs (Sect.~\ref{sec:game}) ever deal with NAND gates, two-cycle execution, block RAM read delays, or 8-bit stack pointers.
+Paired with the compiler proof, hardware simulation yields the end-to-end theorem (Sect.~\ref{sec:e2e}).
+Because the processor drives the serial display directly through output ports (Sect.~\ref{sec:io}), a second theorem must also rule out output pin glitches on intermediate fetch edges.
+
+A hardware state $s$ holds the five CPU registers, the three synchronous block RAM output registers holding the fetched instruction ($\mathrm{ir}$ from ROM), the third stack word ($c$ from stack RAM), and the loaded data word ($m$ from data RAM), the stack and data memories ($\mathrm{stk}, \mathrm{ram}$), and the four port registers ($\mathrm{io}$).
+Each clock edge runs the combinational circuit on $s$ and the current button word, then updates all flip-flops and memories from pre-edge reads.
+Given a 2,048-word ROM $\mathit{rom}$ and a stream of button words $x : \mathbb{N} \to \mathrm{Word}$ (one per clock edge), let $C(e)$ denote the hardware state after $e$ clock edges from $s$.
+
+\begin{theorem}[Hardware Simulation]
+\label{thm:hw}
+Let $\mathrm{abs}(s)$ read hardware state $s$ as an ISA state: program counter $\mathrm{pc}$, the top $\mathrm{sp}$ words of $[t, n, \mathrm{stk}[\mathrm{sp}-1], \dots, \mathrm{stk}[0]]$ as the stack (dropping stale registers when $\mathrm{sp} < 2$), and the 1,028-word data space equal to $\mathrm{ram}$ on $0..1023$, $\mathrm{io}$ on $1024..1027$, and $0$ above.
+Let $\mathrm{run}_{\mathrm{ISA}}(\mathit{rom}, x', \sigma, k)$ run $k$ ISA steps from $\sigma$ while writing button word $x'(i)$ into port \lean{0x403} after step $i$.
+Set $x'(i) = x(2i + 1)$.
+If $s$ starts in a fetch cycle ($\mathrm{phase} = 0$) and every state $\mathrm{run}_{\mathrm{ISA}}(\mathit{rom}, x', \mathrm{abs}(s), j)$ for $j < k$ satisfies the stack condition (depth at most 255), then
+\[
+  \mathrm{abs}(C(2k)) = \mathrm{run}_{\mathrm{ISA}}(\mathit{rom}, x', \mathrm{abs}(s), k).
+\]
+\end{theorem}
+
+\begin{theorem}[Output Pin Stability]
+\label{thm:hw-odd}
+If $s$ starts in a fetch cycle ($\mathrm{phase} = 0$), then for every $k \in \mathbb{N}$,
+\[
+  C(2k + 1).\mathrm{io} = C(2k).\mathrm{io}.
+\]
+\end{theorem}
+
+Every premise and theorem closes a concrete loophole:\nopagebreak
+\begin{compactenum}
+\item \emph{Power-on memory outputs.} Theorem~\ref{thm:hw} assumes only that the machine starts in a fetch cycle and leaves the block RAM output registers ($\mathrm{ir}, c, m$) arbitrary, because $\mathrm{abs}$ ignores them. At power-on, the FPGA leaves block RAM outputs undefined. Because the first cycle is always a fetch, it overwrites all three output registers before the first execute cycle reads them.
+\item \emph{Both stack bounds.} The stack condition (Sect.~\ref{sec:isa}) closes both ends of the mismatch between the total ISA and finite hardware. On underflow, hardware reads stale registers or stack RAM instead of 0 (for example, \lean{sw} on a one-word stack writes to a stale address rather than 0). On overflow, the 8-bit stack pointer wraps modulo 256: pushing at depth 255 wraps $\mathrm{sp}$ to 0 and empties the abstract stack. A separate frame lemma on the ISA checks that each instruction's required operand count is never too small. If any entry is missing, that proof fails.
+\item \emph{Exact input timing.} Sampling $x'(i) = x(2i + 1)$ matches the two-cycle I/O rhythm (Sect.~\ref{sec:io}). The fetch edge $2i$ ignores the button pins so a load during the execute cycle reads the pre-instruction port state. Only the execute edge $2i + 1$ captures the button word into port \lean{0x403}.
+\item \emph{Pin stability and progress.} Theorem~\ref{thm:hw} observes the computer only at even clock edges $2k$. Without Theorem~\ref{thm:hw-odd}, output pins can glitch on odd fetch edges $2k + 1$ and corrupt the serial display. Theorem~\ref{thm:hw-odd} rules out fetch-edge glitches unconditionally, even without the stack condition. Theorem~\ref{thm:hw} is also an equality for every $k$, so it proves progress rather than mere safety: $2k$ clock edges always execute $k$ instructions. In the end-to-end theorem (Sect.~\ref{sec:e2e}), the compiler discharges the stack condition at every step and turns that premise into a conclusion.
+\end{compactenum}
+
+\paragraph{The proof mechanics.}
+Two obstacles defeat a direct proof.
+First, unfolding NAND gates into Boolean formulas duplicates the formula of a shared wire everywhere that wire is used.
+For the \GatesFullAdder-gate full adder alone, the unfolded sum mentions input \lean{a} nine times, and each higher level multiplies copies again.
+Second, reasoning about clock edges, block RAM latency, and stack pointers over thousands of NAND gates tangles combinational logic with time.
+The proof avoids both traps by splitting into five layers.
+Each layer discharges one concern once, so the layers above it never deal with it again:\nopagebreak
+\begin{compactenum}
+\item \emph{Compositional circuits and typed buses.} One induction on cells proves that evaluation distributes over sequencing: $(m \mathbin{\lean{>{}>=}} f).\lean{eval} = (f\;m.\lean{eval}).\lean{eval}$. We prove each sub-circuit once and rewrite larger circuits with its specification, so higher proofs never unfold a NAND gate. Exhaustive truth tables prove the five basic gates. On buses, four indexing and traversal laws reduce every bitwise gate and wire-slicing operation to comparing bit $i$ on both sides, while only the zero test needs induction. Every theorem holds for arbitrary bus width $n$, so one proof serves 16-bit words, 12-bit addresses, 10-bit RAM indices, and 8-bit stack pointers.
+\item \emph{Arithmetic, selectors, and the ALU.} An 8-row truth table verifies the full adder against Lean's bit-vector full adder. Induction on bus width proves both carry-out and sum of the ripple-carry adder. Two bit-vector lemmas split a sum at bit~0 to match the first full adder. One theorem for the multiplexer tree reduces any selector directly to the leaf chosen by its select bus and removes every multiplexer from downstream proofs. With it, the ALU proof splits the 3-bit opcode into eight cases with zero multiplexers and closes subtraction and both comparisons via three two's-complement facts, for all widths $n$.
+\item \emph{Erasing the gates via a cycle model.} To separate gates from time, we define an intermediate \emph{cycle model}: pure word-level functions giving the next registers, memory controls, and port registers of one clock cycle, with no gates. We first prove the decoder for all $2^{16}$ words by collapsing non-zero kinds (whose control codes ignore their 12-bit operand) into the two 16-entry selector tables. We then equate the CPU circuit to the CPU cycle by splitting on the 22 cases of the ISA decoder, and wrap it with the address-range checks and port-write logic. From this equation onward, no NAND gate appears in any proof.
+\item \emph{Two-cycle ISA simulation.} Next, we prove that from a fetch cycle, two clock edges of the cycle model equal one ISA step under the stack condition and return to a fetch cycle. Every instruction follows one of three stack patterns: grow, keep, or shrink. Two stack-memory lemmas handle pointer updates: depth below 255 prevents 8-bit wrap on pushes (leaving deeper words intact), and non-empty depth prevents underflow on pops (rejoining $\mathrm{stk}[\mathrm{sp} - 1]$ with the stack below it). Three address lemmas match the split 10-bit RAM and 2-bit port array to the flat 1,028-word ISA space via modular arithmetic. One subtlety forces splitting ALU instructions into all eight operations (20 cases total). When $\mathrm{sp} = 1$, the ISA pops 0 for the missing second operand while hardware passes stale register $n$, so unfolding the ALU specification confirms that unary \lean{not} and \lean{shr} ignore it. Writing $\mathrm{sp}$ as the required operand count plus a remainder lets list slicing reduce symbolically, and every case closes by computation.
+\item \emph{Induction over clock edges.} Both main theorems begin by replacing the gate-level circuit with the cycle model, then induct on $k$ while generalizing the state and input stream. Theorem~\ref{thm:hw} applies the two-cycle lemma at each step. Each step preserves the fetch-cycle invariant and shifts the input stream by two edges. Theorem~\ref{thm:hw-odd} combines two one-cycle facts: a fetch edge leaves all four port registers unchanged (closing the base case), and every clock edge flips the cycle flag (so two edges return to a fetch cycle).
+\end{compactenum}
+
+% ---------------------------------------------------------------------------------------------
 \subsection{Assembly}\label{sec:assembly}
+
+We write low-level ROM programs directly in Lean without a separate text assembler or parser.
+An assembly program is a Lean list of ISA instructions paired with a proof that it fits in the 2,048-word ROM.
+Lean itself serves as the macro language, while a printer produces human-readable listings with addresses, hex words, and mnemonics.
+Because jumps use relative offsets, small control combinators (conditionals and loops) compute jump offsets from block lengths with no labels or backpatching.
+Only \lean{call} needs an absolute address, which a tiny state monad assigns as routines are placed sequentially in ROM.
+
+Both hand-written tests and the compiler (Sect.~\ref{sec:software}) emit this same program type (\SlocAsmImpl lines).
+A ROM function encodes each instruction into its 16-bit word and pads unused addresses with 0.
+One \SlocAsmProof-line theorem proves that decoding any ROM address recovers the original instruction (or \lean{nop} past the end), bridging software to the hardware ROM.
 
 % % ---------------------------------------------------------------------------------------------
 \section{The Software}\label{sec:software}

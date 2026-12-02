@@ -375,8 +375,15 @@ def main():
     if git(repo, "status", "--porcelain", "--", "lean-solution"):
         commit += "-dirty"
 
+    def fmt(v):
+        if isinstance(v, int):
+            return f"{v:,}"
+        if isinstance(v, str) and v.isdigit():
+            return f"{int(v):,}"
+        return v
+
     def commands(key, row):
-        return [f"\\newcommand{{\\Sloc{key}{col}}}{{{v}\\xspace}}"
+        return [f"\\newcommand{{\\Sloc{key}{col}}}{{{fmt(v)}\\xspace}}"
                 for col, v in zip(("Impl", "Proof", "Test", "Thms", "Lines"), row + [sum(row[:3])])]
 
     out = ["% Code lines of lean-snake. sloc.py writes this file. Do not edit it.",
@@ -391,26 +398,26 @@ def main():
     out.append("% NAND gates: the gate-count examples of test/HwTest.lean")
     # A LaTeX command name has letters only: `and2` gives `\GatesAndTwo`.
     digits = "Zero One Two Three Four Five Six Seven Eight Nine".split()
-    out += [f"\\newcommand{{\\Gates{re.sub(r'[0-9]', lambda d: digits[int(d.group())], k[0].upper() + k[1:])}}}{{{v}\\xspace}}"
+    out += [f"\\newcommand{{\\Gates{re.sub(r'[0-9]', lambda d: digits[int(d.group())], k[0].upper() + k[1:])}}}{{{fmt(v)}\\xspace}}"
             for k, v in gates().items()]
     rom = find((ROOT / "test/Measure.lean").read_text(), r"ROM words: (\d+)", "ROM words")
     out.append("% ROM words of Snake: test/Measure.lean")
-    out.append(f"\\newcommand{{\\RomWords}}{{{rom}\\xspace}}")
+    out.append(f"\\newcommand{{\\RomWords}}{{{fmt(rom)}\\xspace}}")
     lst = ROOT / "build/games/pong.lst"
     if not lst.is_file():
         sys.exit(f"sloc.py: {lst} does not exist. Run `make computer` in lean-solution.")
     out.append("% ROM words of Pong: the lines of build/games/pong.lst")
     out.append(f"\\newcommand{{\\RomWordsPong}}"
-               f"{{{sum(1 for line in lst.read_text().splitlines() if line.strip())}\\xspace}}")
+               f"{{{fmt(sum(1 for line in lst.read_text().splitlines() if line.strip()))}\\xspace}}")
     for game in ("Snake", "Pong"):
         out.append(f"% Code lines of the program text of {game}: app/{game}.lean, def game")
         out.append(f"\\newcommand{{\\LangLines{game}}}"
-                   f"{{{lang_lines(f'app/{game}.lean', 'game')}\\xspace}}")
+                   f"{{{fmt(lang_lines(f'app/{game}.lean', 'game'))}\\xspace}}")
         out.append(f"% The parts of the {game} proof: app/{game}Correct.lean, by sections")
-        out += [f"\\newcommand{{\\{game}Proof{k}}}{{{v}\\xspace}}"
+        out += [f"\\newcommand{{\\{game}Proof{k}}}{{{fmt(v)}\\xspace}}"
                 for k, v in proof_parts(f"app/{game}Correct.lean").items()]
     out.append("% The results of `make computer`: build/games/board.nextpnr.log, board.yosys.log")
-    out += [f"\\newcommand{{\\Fpga{k}}}{{{v}\\xspace}}" for k, v in fpga().items()]
+    out += [f"\\newcommand{{\\Fpga{k}}}{{{fmt(v)}\\xspace}}" for k, v in fpga().items()]
     print("\n".join(out))
 
 
