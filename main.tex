@@ -84,19 +84,20 @@
 \maketitle
 
 \begin{abstract}
-Building a computing system from first principles is a rewarding way to see how its pieces fit
-together. The textbook and course \emph{nand2tetris} takes its readers from NAND gates to a
-computer that runs Tetris, but the computer lives in a simulator and each layer is checked only
-by tests. We ask whether a stack at the same scale can be both real and verified: it runs a game
-on an entry-level FPGA, and one theorem relates the program to the gates. We answer it with an
-ongoing project in Lean~4. A 16-bit stack processor is built from NAND gates and proved to
-implement its instruction set. The compiler proof of a small imperative language composes with
-this result into one end-to-end theorem. The circuits are functional programs, and the
-definition that we prove is the one that we print as Verilog. The stack is small, yet it runs a
-game of Snake on the board.
-
-\keywords{Lean~4 \and functional hardware description \and verified compilation \and stack
-machine \and FPGA \and nand2tetris}
+Building a computing system from first principles is a rewarding way
+to see how all the different pieces fit together. The
+\emph{nand2tetris} book takes readers from NAND gates to a computer
+that runs a version of Tetris written in a custom high-level
+programming language. However, the computer lives only in a simulator,
+and each layer is checked only with tests. The aim of this project is
+to build a stack of comparable scale that is both real and verified:
+it runs a game on an entry-level FPGA, and one theorem relates the
+program to the gates. To this end, we built a 16-bit stack processor
+from NAND gates and proved in Lean~4 that it implements its
+instruction set. We combine that result with a proof of compiler
+correctness for a small imperative language to obtain an end-to-end
+theorem. The circuits are implemented as functional programs in Lean
+that can be both simulated and compiled to Verilog.
 \end{abstract}
 
 % ---------------------------------------------------------------------------------------------
@@ -106,115 +107,115 @@ Building a complete computer, including its software stack, is a
 deeply satisfying project, as it lets one see how all the different
 pieces fit together. In \emph{The Elements of Computing
 Systems}~\cite{nisan2021elements}, better known as \emph{nand2tetris},
-Nisan and Schocken guide a reader to construct a complete computer
-capable of running Tetris. Starting with NAND gates and boolean
-arithmetics, they progress to sequential logic, CPU, machine code and
-assembler all the way to a virtual machine comping small Java-like OOP
-language. The appeal of the journey is that it starts from scratch,
-each layer builds upon the previous one, so nothing is left to magic.
+Nisan and Schocken guide readers through the construction of a complete
+computer capable of running Tetris. Starting with NAND gates and Boolean
+arithmetic, they progress through sequential logic, a CPU, machine code,
+and an assembler to a virtual machine and a compiler for a small,
+Java-like object-oriented language. The appeal of the journey is that
+it starts from scratch. Each layer builds on the previous one, so
+nothing is left unexplained.
 
 Two things nevertheless feel missing. First, the computer lives in a
 simulator, so the design is never confronted with the physical reality
 of clock cycles, memory latency, or a chip with a
 fixed number of cells. Second, each layer is checked only by test scripts.
-However thorough they are, they never state what it means for a layer
-to be correct, or how the correctness of one layer connects to the
-next.
+However thorough the tests are, they never state what it means for a
+layer to be correct or how the correctness of one layer connects to
+that of the next.
 
-The first gap is already discussed in the closing chapter. It invites
-the reader to run the computer on real hardware. An example is Michael
-Schr{\"o}der's implementation~\cite{schroeder-nand2tetris-fpga} of the
-book's computer on a Lattice iCE40 FPGA in Verilog. On the
-verification side, a line of
+The book discusses the first gap in its closing chapter, which invites
+readers to run the computer on real hardware. One example is Michael
+Schr{\"o}der's Verilog implementation~\cite{schroeder-nand2tetris-fpga}
+of the book's computer for a Lattice iCE40 FPGA. On the verification
+side, a line of
 work~\cite{bevier1989approach,alkassar2008verisoft,loow2019verified,erbsen2021integration}
-proves complete hardware and software stacks correct. These are
-landmark results, but they are also large: each is the work of a team
-over several years. They are not projects that one builds for the
-pleasure of understanding the inner workings of a computer.
+proves complete hardware and software stacks correct. These landmark
+results each took a team several years to achieve. They are not projects
+that one builds for the pleasure of understanding the inner workings
+of a computer.
 
-In this ongoing project we ask whether we can have both at the scale
-of nand2tetris: \emph{can we build a small computing stack that
-is both real and verified?} By real we mean that it runs on an
-entry-level FPGA board and plays a game. By verified we mean that one
-machine-checked theorem connects a program to the circuit of NAND
-gates that runs it: if the compiler accepts the program, then for
-every sequence of button presses, the circuit keeps running the
-program and makes the same outputs in the same order.
+In this ongoing project, we ask whether we can build a small computing
+stack at the scale of nand2tetris that is \emph{both real and
+verified}. By real, we mean that the stack runs a game on an
+entry-level FPGA board. By verified, we mean that one machine-checked
+theorem connects a core program to the circuit of NAND gates that runs
+it. If the compiler accepts the program, then for every sequence of
+input, the circuit keeps running and produces the same sequence of
+outputs as the program.
 
-We have built the stack in Lean~4. A circuit an ordinary Lean value: a
-functional program that builds a netlist of NAND gates. Thus, the
-definition that the proofs are about is the same one that we simulate,
-count, and transpile to Verilog for the FPGA deployment. The proofs stop
-at a cycle-level model of the gates, the registers, and the memories.
+We have built the stack in Lean~4. A circuit is an ordinary Lean value.
+It is a functional program that builds a netlist of NAND gates. We use
+the same circuit definition to prove properties, simulate the circuit,
+count its gates, and generate Verilog for the FPGA. The proofs stop at
+a cycle-level model of the gates, the registers, and the memories.
 Verilog and the synthesis tools are trusted.
 
-The project has three parts: the hardware including a CPU, RAM, and an
-instruction set, the software including a language, a compiler, and a
-small library for I/O, and the game. Each part is divided into layers
-that are built on top of each other and connected by proofs. As in
+The project comprises the hardware, the software, and the game. The
+hardware includes a CPU, RAM, and an instruction set. The software
+includes a language, a compiler, and a small I/O library. Within each
+part, layers build on one another, and proofs connect them. As in
 nand2tetris, we start from scratch, defining the circuits from NAND
-gates only. The implementation uses only the Lean core library, \Ie, no
-Mathlib, no SMT solver, no bit-blasting, and no axiom beyond the
-standard ones.
+gates only. The implementation uses only the Lean core library and
+Lean's standard axioms, without Mathlib, an SMT solver, or bit-blasting.
 
 \paragraph{The result.}
-Fig.~\ref{fig:prototype} shows the prototype: an Olimex development
-board with a Lattice iCE40HX1K FPGA, a TFT display, and four buttons,
-running a game of Snake inspired by the Nokia 6110. The computer is a
-16-bit stack processor with 13 instructions, built from \GatesComputer
-NAND gates and proved to implement its instruction set. The game and
-the display library are written in a small imperative language, whose
-compiler proof composes with the processor theorem into one end-to-end
-theorem. In Lean, the hardware takes \SlocHardwareImpl lines of
-definitions and \SlocHardwareProof lines of proofs, and the software,
-without the game, takes \SlocSoftwareImpl lines of definitions and
-\SlocSoftwareProof lines of proofs.
+Fig.~\ref{fig:prototype} shows the prototype running a game of Snake
+inspired by the Nokia 6110's version. The prototype uses an
+open-source Olimex development board with a Lattice iCE40HX1K FPGA, a
+TFT display, and four buttons. The computer is a 16-bit stack
+processor with 13 instructions, built from \GatesComputer NAND gates
+and proved to implement its instruction set. The game and the display
+library are written in a small imperative language. The compiler proof
+composes with the processor theorem to yield an end-to-end theorem. In
+Lean, the hardware takes \SlocHardwareImpl lines of definitions and
+\SlocHardwareProof lines of proofs. The software, excluding the game,
+takes \SlocSoftwareImpl lines of definitions and \SlocSoftwareProof
+lines of proofs.
 
 \begin{figure}[tbp]
 \centering
 \includegraphics[width=0.92\textwidth]{figures/prototype.jpg}
-\caption{The snake game running on the prototype computer on the FPGA.}
+\caption{Snake running on the FPGA prototype.}
 \label{fig:prototype}
 \end{figure}
 
 \paragraph{Contributions.}
-This paper describes a recently started project. The hardware, \Ie,
+This paper describes a recently started project. The hardware, including
 the instruction set, the CPU, and the machine code, is complete. The
-software is less settled. It works, the game runs on the board, but we
-are still experimenting with the design of the source language and the
-compiler to make the implementation simpler. The least mature part is
-the game. While the implementation and specification is simple, the
-proof is not and the current one was completed using LLM. The paper
-makes the following contributions:
+software is less settled. It works, and the game runs on the board. We
+are still experimenting with the design of the source language and
+compiler to simplify the implementation. The least mature part is the
+game. Its implementation and specification are simple, while its proof
+is more involved. We completed the current proof with the help of a
+large language model. This paper focuses on three points:
 \begin{enumerate}
-\item \emph{A computer from NAND gates to an FPGA, written as functional
-  programs.} Every circuit, from one gate to the 16-bit stack
-  processor, is a Lean value: a free monad over NAND cells, polymorphic
-  in the type of its wires. One definition is simulated, counted, and
-  compiler to Verilog runnable on iCE40 board.
+\item \emph{A computer built from NAND gates and deployed on an FPGA.}
+  Every circuit, from a single gate to the 16-bit stack processor, is a
+  Lean value. It is a free monad over NAND cells, polymorphic in the type
+  of its wires. We use the same definition to simulate the circuit,
+  count its gates, and generate Verilog for the iCE40 board.
 \item \emph{One theorem from a core program to the gates.} The proofs
   start at single NAND gates. The processor is proved to implement its
   instruction set. The compiler is proved correct against the
   instruction set. The two proofs compose into one theorem whose only
-  premise is that the compiler accepts a core program. Then, for every
-  sequence of button presses, the NAND circuit reaches each main-loop
-  iteration with RAM and outputs matching those of the program, in the
-  same order.
+  premise is that the compiler accepts a core program. Under that
+  premise, the NAND circuit reaches each main-loop iteration for every
+  sequence of button presses. The memory state and output sequence at
+  each iteration match those of the program.
 \item \emph{A game of Snake that is fun to play.} It is written in the
   source language and runs on the board, so it exercises every layer
   of the stack.
 \end{enumerate}
 
 \paragraph{What this project is not.}
-It is not a course. Neither it introduces a new verification
-technique: each proof is a standard one, and the point is how little
-is necessary. Nor are its design decisions new: stack
+It is not a course. The proofs use standard verification techniques, and
+the point is to show how little is necessary. The design draws on
+well-known ideas, including stack
 processors~\cite{koopman1989stack,bowman2010j1}, processors that take
-several cycles per instruction, and circuits as Mealy
-machines~\cite{baaij2010clash} are well known.
-The aim is to connect all of this into one stack that
-is small enough to understand as a whole so others could use it as a
-starting point for their experiments.
+several cycles per instruction, and circuits modeled as Mealy
+machines~\cite{baaij2010clash}. The aim is to connect these ideas in a
+stack that is small enough to understand as a whole, so that others can
+use it as a starting point for their experiments.
 
 % ---------------------------------------------------------------------------------------------
 \section{The Computer}\label{sec:hardware}
