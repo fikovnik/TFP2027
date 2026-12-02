@@ -180,14 +180,15 @@ lines of proofs.
 \end{figure}
 
 \paragraph{Contributions.}
-This paper describes a recently started project. The hardware, including
-the instruction set, the CPU, and the machine code, is complete. The
-software is less settled. It works, and the game runs on the board. We
-are still experimenting with the design of the source language and
-compiler to simplify the implementation. The least mature part is the
-game. Its implementation and specification are simple, while its proof
-is more involved. We completed the current proof with the help of a
-large language model. This paper focuses on three points:
+This paper describes a recently started project. The hardware,
+including the instruction set, the CPU, and the machine code, is
+complete. The software is less settled. It works, and the game runs on
+the board. It is still a work in progress as we are experimenting with
+the design of the source language and compiler to simplify the
+implementation. So is the game. Its implementation and specification
+are simple, while its proof is more involved. The current version has
+has been written the help of a large language model. This paper
+focuses on three points:
 \begin{enumerate}
 \item \emph{A computer built from NAND gates and deployed on an FPGA.}
   Every circuit, from a single gate to the 16-bit stack processor, is a
@@ -336,7 +337,7 @@ after the instruction, with the top word on the right. Each instruction except \
 operand.}
 \label{tab:isa}
 \centering
-\footnotesize
+\scriptsize
 \setlength{\tabcolsep}{5pt}
 \begin{tabular}{@{}lll@{}}
 \toprule
@@ -347,7 +348,7 @@ Instruction & Word & Effect\\
 \lean{jz o} & \lean{0010 oooo oooo oooo} & \lean{( v -{}- )}, if \lean{v = 0} then \lean{pc := pc + o}\\
 \lean{call a} & \lean{0011 aaaa aaaa aaaa} & \lean{( -{}- pc+1 )}, \lean{pc := a}\\
 \lean{swa p} & \lean{0100 pppp pppp pppp} & \lean{( v -{}- )}, \lean{ram[p] := v}\\
-\lean{alu }\emph{op} & \lean{0000 0000 0000 0001--1000} & \lean{( a b -{}- a }\emph{op}\lean{ b )} or \lean{( b -{}- }\emph{op}\lean{ b )}\\
+\lean{alu }\emph{op} & \lean{0000 0000 0000 0001} to \lean{1000} & \lean{( a b -{}- a }\emph{op}\lean{ b )} or \lean{( b -{}- }\emph{op}\lean{ b )}\\
 \lean{nop} & \lean{0000 0000 0000 0000} & \\
 \lean{drop} & \lean{0000 0000 0000 1001} & \lean{( b -{}- )}\\
 \lean{dup} & \lean{0000 0000 0000 1010} & \lean{( b -{}- b b )}\\
@@ -616,6 +617,8 @@ satisfies the stack condition.
 % program as the instruction set says if every instruction satisfies the stack condition, and
 % Sect.~\ref{sec:software} builds a compiler whose code always does.
 
+\subsection{Assembly}\label{sec:assembly}
+
 % % ---------------------------------------------------------------------------------------------
 \section{The Software}\label{sec:software}
 
@@ -625,45 +628,45 @@ satisfies the stack condition.
 % language}, which the \emph{front end}, a parser and a lowering function, translates into the core
 % language.
 
-% \begin{figure}[tbp]
-% \centering
-% \newcommand{\kw}[1]{\texttt{#1}}
-% \begin{minipage}[b]{0.46\textwidth}
-% \footnotesize
-% $
-% \begin{array}{@{}r@{\;}c@{\;}l@{}}
-% e & ::= & k \mid m[a] \mid m[e] \mid e \oplus e \mid \ominus e\\
-% s & ::= & \kw{skip} \mid m[a] = e \mid m[e] = e \mid p = e\\
-%   & \mid & s;\,s \mid \kw{if}~e\kw{:}~s~\kw{else:}~s\\
-%   & \mid & \kw{rep}~e\kw{:}~s \mid \kw{call}~f\\
-% P & ::= & \kw{proc}~0\kw{:}~s~\ldots~\kw{proc}~n\kw{:}~s\\
-%   &     & \kw{setup:}~s~~\kw{key:}~m[a]~~\kw{loop:}~s
-% \end{array}
-% $
-% \caption{The core language. Here $k < 2^{15}$, $a < 1024$, $p$ is \lean{ctl}, \lean{mosi}, or
-% \lean{sck}, $\oplus$ is $+$, $-$, $\&$, $|$, $==$, or the unsigned $<$, and $\ominus$ is
-% ${\sim}$, \lean{>{}>~1}, or \lean{<{}<~1}.}
-% \label{fig:core}
-% \end{minipage}\hfill
-% \begin{minipage}[b]{0.51\textwidth}
-% \footnotesize
-% $
-% \begin{array}{@{}r@{\;}c@{\;}l@{}}
-% e & ::= & n \mid x \mid x[e] \mid {!}e \mid {\sim}e \mid e \odot e\\
-% r & ::= & e \mid f(e, \ldots)\\
-% s & ::= & \kw{var}~x = r \mid x = r \mid x[e] = r \mid f(e, \ldots)\\
-%   & \mid & \kw{if}~e\kw{:}~b~[\kw{else:}~b] \mid \kw{for}~x < e\kw{:}~b \mid \kw{skip}\\
-% d & ::= & \kw{const}~x = e \mid \kw{var}~x \mid \kw{var}~x[e]\\
-%   & \mid & \kw{fun}~f(x, \ldots)\kw{:}~b~[\kw{return}~e]
-% \end{array}
-% $
-% \caption{The source language. A block $b$ is a list of statements, indented as in Python, a
-% program is a list of declarations $d$, and $\odot$ is one of \lean{+ - * \& | <{}< >{}> == != <
-% <= > >= \&\& ||}. Products and shift amounts must be constants. Start values of global variables
-% are not shown.}
-% \label{fig:lang}
-% \end{minipage}
-% \end{figure}
+\begin{figure}[tbp]
+\centering
+\newcommand{\kw}[1]{\texttt{#1}}
+\begin{minipage}[b]{0.46\textwidth}
+\footnotesize
+$
+\begin{array}{@{}r@{\;}c@{\;}l@{}}
+e & ::= & k \mid m[a] \mid m[e] \mid e \oplus e \mid \ominus e\\
+s & ::= & \kw{skip} \mid m[a] = e \mid m[e] = e \mid p = e\\
+  & \mid & s;\,s \mid \kw{if}~e\kw{:}~s~\kw{else:}~s\\
+  & \mid & \kw{rep}~e\kw{:}~s \mid \kw{call}~f\\
+P & ::= & \kw{proc}~0\kw{:}~s~\ldots~\kw{proc}~n\kw{:}~s\\
+  &     & \kw{setup:}~s~~\kw{key:}~m[a]~~\kw{loop:}~s
+\end{array}
+$
+\caption{The core language. Here $k < 2^{15}$, $a < 1024$, $p$ is \lean{ctl}, \lean{mosi}, or
+\lean{sck}, $\oplus$ is $+$, $-$, $\&$, $|$, $==$, or the unsigned $<$, and $\ominus$ is
+${\sim}$, \lean{>{}>~1}, or \lean{<{}<~1}.}
+\label{fig:core}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.51\textwidth}
+\footnotesize
+$
+\begin{array}{@{}r@{\;}c@{\;}l@{}}
+e & ::= & n \mid x \mid x[e] \mid {!}e \mid {\sim}e \mid e \odot e\\
+r & ::= & e \mid f(e, \ldots)\\
+s & ::= & \kw{var}~x = r \mid x = r \mid x[e] = r \mid f(e, \ldots)\\
+  & \mid & \kw{if}~e\kw{:}~b~[\kw{else:}~b] \mid \kw{for}~x < e\kw{:}~b \mid \kw{skip}\\
+d & ::= & \kw{const}~x = e \mid \kw{var}~x \mid \kw{var}~x[e]\\
+  & \mid & \kw{fun}~f(x, \ldots)\kw{:}~b~[\kw{return}~e]
+\end{array}
+$
+\caption{The source language. A block $b$ is a list of statements, indented as in Python, a
+program is a list of declarations $d$, and $\odot$ is one of \lean{+ - * \& | <{}< >{}> == != <
+<= > >= \&\& ||}. Products and shift amounts must be constants. Start values of global variables
+are not shown.}
+\label{fig:lang}
+\end{minipage}
+\end{figure}
 
 \subsection{The Core Language}\label{sec:core}
 
