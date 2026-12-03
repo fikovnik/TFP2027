@@ -63,6 +63,7 @@
 \setlength{\emergencystretch}{2em}
 
 \newcommand{\lean}[1]{\textup{\texttt{#1}}}
+\newcommand{\kw}[1]{\textup{\texttt{#1}}}
 \newcommand{\sem}[1]{\llbracket #1 \rrbracket}
 % A step number of the datapath figure. In the figure, the number is on a black disc.
 \newcommand{\stepmark}[1]{\textbf{(#1)}}
@@ -117,7 +118,7 @@ arithmetic, they progress through sequential logic, a CPU, machine code,
 and an assembler to a virtual machine and a compiler for a small,
 Java-like object-oriented language. The appeal of the journey is that
 it starts from scratch. Each layer builds on the previous one, so
-nothing is left unexplained.
+nothing is left to magic.
 
 Two things nevertheless feel missing. First, the computer lives in a
 simulator, so the design is never confronted with the physical reality
@@ -166,17 +167,17 @@ axioms, without Mathlib, an SMT solver, or bit-blasting.
 
 \paragraph{The result.}
 Fig.~\ref{fig:prototype} shows the prototype running a game of Snake
-inspired by the Nokia 6110's version. The prototype uses an
-open-source Olimex development board with a Lattice iCE40HX1K FPGA, a
-TFT display, and four buttons. The computer is a 16-bit stack
-processor with 13 instructions, built from \GatesComputer NAND gates
-and proved to implement its instruction set. The game and the display
-library are written in a small imperative language. The compiler proof
-composes with the processor theorem to yield an end-to-end theorem. In
-Lean, the hardware takes \SlocHardwareImpl lines of definitions and
-\SlocHardwareProof lines of proofs. The software, excluding the game,
-takes \SlocSoftwareImpl lines of definitions and \SlocSoftwareProof
-lines of proofs.
+inspired by the Nokia 6110's version (Snake is far smaller than
+Tetris). The prototype uses an open-source Olimex development board
+with a Lattice iCE40HX1K FPGA, a TFT display, and four buttons. The
+computer is a 16-bit stack processor with 13 instructions, built from
+\GatesComputer NAND gates and proved to implement its instruction set.
+The game and the display library are written in a small imperative
+language. The compiler proof composes with the processor theorem to
+yield an end-to-end theorem. In Lean, the hardware takes
+\SlocHardwareImpl lines of definitions and \SlocHardwareProof lines of
+proofs. The software, excluding the game, takes \SlocSoftwareImpl
+lines of definitions and \SlocSoftwareProof lines of proofs.
 
 \begin{figure}[tbp]
 \centering
@@ -523,46 +524,66 @@ Four combinational layers sit above single gates:
 \begin{figure}[tbp]
 \centering
 \includegraphics[width=\textwidth]{figures/datapath-v3.pdf}
-\caption{Overview of the computer (top) and the two-cycle execution of an \lean{add} instruction (bottom). Solid green blocks are proved combinational NAND circuits. Dashed yellow blocks are trusted flip-flops and synchronous block RAMs.}
+\caption{Overview of the computer (top) and the two-cycle execution of
+an \lean{add} instruction (bottom). Solid green blocks are proved
+combinational NAND circuits. Dashed yellow blocks are trusted
+flip-flops and synchronous block RAMs.}
 \label{fig:datapath}
 \end{figure}
 
-Fig.~\ref{fig:datapath} shows the computer built from \GatesComputer NAND gates.
-Solid green blocks are proved combinational circuits.
-Dashed yellow blocks are trusted flip-flops and synchronous block RAMs.
+Fig.~\ref{fig:datapath} shows the computer built from \GatesComputer
+NAND gates. Solid green blocks are proved combinational circuits.
+Dashed yellow blocks are trusted flip-flops and synchronous block
+RAMs.
 
-The processor holds five registers: the program counter \lean{pc}~(12 bits), the stack pointer \lean{sp}~(8 bits), the cycle flag \lean{phase}~(1 bit), and the top two stack words \lean{t} and \lean{n}~(16 bits each).
-Together they occupy 53 flip-flops.
-The top two stack words stay in registers while deeper words live in the 256-word stack RAM, with the third word at address $\lean{sp} - 1$.
-This layout keeps stack RAM addressing uniform: hardware always reads at $\lean{sp} - 1$ and writes \lean{n} at \lean{sp}, with no special case for small stacks.
+The processor holds five registers: the program counter \lean{pc}~(12
+bits), the stack pointer \lean{sp}~(8 bits), the cycle flag
+\lean{phase}~(1 bit), and the top two stack words \lean{t} and
+\lean{n}~(16 bits each). Together they occupy 53 flip-flops. The top
+two stack words stay in registers while deeper words live in the
+256-word stack RAM, with the third word at address $\lean{sp} - 1$.
+This layout keeps stack RAM addressing uniform: hardware always reads
+at $\lean{sp} - 1$ and writes \lean{n} at \lean{sp}, with no special
+case for small stacks.
 
-Each instruction executes in two clock cycles, shown at the bottom of Fig.~\ref{fig:datapath}.
-At the edge that ends the fetch cycle ($\lean{phase} = 0$), all three block RAMs read one word (\lean{rom[pc]}, \lean{stk[sp-1]}, and \lean{ram[t]}) into their output registers and nothing writes.
-During the execute cycle ($\lean{phase} = 1$), the combinational circuits decode the instruction, run the ALU, and select the next registers and writes.
-At the closing edge, the flip-flops and memories commit those updates, the input port captures the button pins, and \lean{phase} flips back to 0.
-Address logic routes \lean{0x000}--\lean{0x3FF} to the 1,024-word data RAM and \lean{0x400}--\lean{0x403} to four memory-mapped port registers (Sect.~\ref{sec:io}).
+Each instruction executes in two clock cycles, shown at the bottom of
+Fig.~\ref{fig:datapath}. At the edge that ends the fetch cycle
+($\lean{phase} = 0$), all three block RAMs read one word
+(\lean{rom[pc]}, \lean{stk[sp-1]}, and \lean{ram[t]}) into their
+output registers and nothing writes. During the execute cycle
+($\lean{phase} = 1$), the combinational circuits decode the
+instruction, run the ALU, and select the next registers and writes. At
+the closing edge, the flip-flops and memories commit those updates,
+the input port captures the button pins, and \lean{phase} flips back
+to 0. 
+% Address logic routes \lean{0x000}--\lean{0x3FF} to the
+% 1,024-word data RAM and \lean{0x400}--\lean{0x403} to four
+% memory-mapped port registers (Sect.~\ref{sec:io}).
 
-We do not write the decoder by hand.
-Lean builds it directly from the ISA decoding function and a small table of control codes per instruction.
-Two selector trees inspect bits 15--12 (kind) and bits 3--0 (operation) and evaluate constant leaves from the ISA decoder.
-Thus the instruction encoding lives in one place.
-These trees hold 1,020 of the \GatesCpu NAND gates in the CPU, yet synthesis strips gates with constant inputs and shrinks the decoder to 22 logic cells.
-Appendix~\ref{app:board} (Fig.~\ref{fig:routed}) shows the whole design as placed and routed on the chip.
+We do not write the decoder by hand. Lean builds it directly from the
+ISA decoding function and a small table of control codes per
+instruction. Two selector trees inspect bits 15--12 (kind) and bits
+3--0 (operation) and evaluate constant leaves from the ISA decoder.
+Thus the instruction encoding lives in one place. These trees hold
+1,020 of the \GatesCpu NAND gates in the CPU, yet synthesis strips
+gates with constant inputs and shrinks the decoder to 22 logic cells.
+Appendix~\ref{app:board} (Fig.~\ref{fig:routed}) shows the whole
+design as placed and routed on the chip.
 
 % ---------------------------------------------------------------------------------------------
 \subsection{Input and Output}\label{sec:io}
 
-The computer still has to draw on the display and read the buttons. We
-added no input or output instructions, because each would complicate
-the ISA semantics, the decoder, the processor, and their proofs.
-Instead, the four data words directly above RAM
-(\lean{0x400}--\lean{0x403}) are \emph{ports}. Three of them are
-outputs. Port \lean{ctl} (\lean{0x400}) is the control word: its bits
-drive the chip-select and data/command lines of the display and the
-two LEDs of the board. Ports \lean{mosi} (\lean{0x401}) and \lean{sck}
-(\lean{0x402}) are the data and clock lines of the serial (SPI)
-interface of the display. The fourth port (\lean{0x403}) is the input
-and holds the buttons.
+The computer has I/O devices, two LEDs, a display and buttons (2
+builtin, 4 external). We added no input or output instructions,
+because each would complicate the ISA semantics, the decoder, the
+processor, and their proofs. Instead, the four data words directly
+above RAM (\lean{0x400}--\lean{0x403}) are \emph{ports}. Three of them
+are outputs. Port \lean{ctl} (\lean{0x400}) is the control word: its
+bits drive the chip-select and data/command lines of the display and
+the two LEDs of the board. Ports \lean{mosi} (\lean{0x401}) and
+\lean{sck} (\lean{0x402}) are the data and clock lines of the serial
+(SPI) interface of the display. The fourth port (\lean{0x403}) is the
+input and holds the buttons.
 
 A store to an output port is a \emph{port write}. Addresses above
 \lean{0x403} read as 0 and ignore writes. The instruction set with
@@ -593,14 +614,27 @@ The hardware proof takes \SlocFigCircuitProof lines of circuit proofs (\SlocFigC
 It uses only Lean's standard axioms, with no SMT solver or bit-blaster.
 
 \paragraph{What is proven and why.}
-Proving the hardware against the ISA builds an abstraction barrier for the rest of the stack.
-Once the circuit matches the ISA, neither the compiler proof (Sect.~\ref{sec:software}) nor the game proofs (Sect.~\ref{sec:game}) ever deal with NAND gates, two-cycle execution, block RAM read delays, or 8-bit stack pointers.
-Paired with the compiler proof, hardware simulation yields the end-to-end theorem (Sect.~\ref{sec:e2e}).
-Because the processor drives the serial display directly through output ports (Sect.~\ref{sec:io}), a second theorem must also rule out output pin glitches on intermediate fetch edges.
+Proving the hardware against the ISA builds an abstraction layer for
+the rest of the stack. Once the circuit matches the ISA, neither the
+compiler proof (Sect.~\ref{sec:software}) nor the eventual game proofs
+ever deal with NAND gates, two-cycle execution, block RAM read delays,
+or 8-bit stack pointers. Paired with the compiler proof, hardware
+simulation yields the end-to-end theorem (Sect.~\ref{sec:e2e}).
+Because the processor drives the serial display directly through
+output ports, a second theorem must also rule out output pin glitches
+on intermediate fetch edges.
 
-A hardware state $\sigma_{\mathrm{HW}}$ holds the five CPU registers, the three synchronous block RAM output registers holding the fetched instruction ($\mathrm{ir}$ from ROM), the third stack word ($c$ from stack RAM), and the loaded data word ($m$ from data RAM), the stack and data memories ($\mathrm{stk}, \mathrm{ram}$), and the four port registers ($\mathrm{io}$).
-Each clock edge runs the combinational circuit on $\sigma_{\mathrm{HW}}$ and the current button word, then updates all flip-flops and memories from pre-edge reads.
-Given a 2,048-word ROM $\mathit{rom}$ and a stream of button words $x : \mathbb{N} \to \mathrm{Word}$ (one per clock edge), let $C(e)$ denote the hardware state after $e$ clock edges from $\sigma_{\mathrm{HW}}$.
+A hardware state $\sigma_{\mathrm{HW}}$ holds the five CPU registers,
+the three synchronous block RAM output registers holding the fetched
+instruction ($\mathrm{ir}$ from ROM), the third stack word ($c$ from
+stack RAM), and the loaded data word ($m$ from data RAM), the stack
+and data memories ($\mathrm{stk}, \mathrm{ram}$), and the four port
+registers ($\mathrm{io}$). Each clock edge runs the combinational
+circuit on $\sigma_{\mathrm{HW}}$ and the current button word, then
+updates all flip-flops and memories from pre-edge reads. Given a ROM
+$\mathit{rom}$ and a stream of button words $x : \mathbb{N} \to
+\mathrm{Word}$ (one per clock edge), let $C(e)$ denote the hardware
+state after $e$ clock edges from $\sigma_{\mathrm{HW}}$.
 
 \begin{theorem}[Hardware Simulation]
 \label{thm:hw}
@@ -623,25 +657,107 @@ If $\sigma_{\mathrm{HW}}$ starts in a fetch cycle ($\mathrm{phase} = 0$), then f
 
 Every premise and theorem closes a concrete loophole:\nopagebreak
 \begin{compactenum}
-\item \emph{Power-on memory outputs.} Theorem~\ref{thm:hw} assumes only that the machine starts in a fetch cycle and leaves the block RAM output registers ($\mathrm{ir}, c, m$) arbitrary, because $\mathrm{abs}$ ignores them. At power-on, the FPGA leaves block RAM outputs undefined. Because the first cycle is always a fetch, it overwrites all three output registers before the first execute cycle reads them.
-\item \emph{Both stack bounds.} The stack condition (Sect.~\ref{sec:isa}) closes both ends of the mismatch between the total ISA and finite hardware. On underflow, hardware reads stale registers or stack RAM instead of 0 (for example, \lean{sw} on a one-word stack writes to a stale address rather than 0). On overflow, the 8-bit stack pointer wraps modulo 256: pushing at depth 255 wraps $\mathrm{sp}$ to 0 and empties the abstract stack. A separate frame lemma on the ISA checks that each instruction's required operand count is never too small. If any entry is missing, that proof fails.
-\item \emph{Exact input timing.} Sampling $x'(i) = x(2i + 1)$ matches the two-cycle I/O rhythm (Sect.~\ref{sec:io}). The fetch edge $2i$ ignores the button pins so a load during the execute cycle reads the pre-instruction port state. Only the execute edge $2i + 1$ captures the button word into port \lean{0x403}.
-\item \emph{Pin stability and progress.} Theorem~\ref{thm:hw} observes the computer only at even clock edges $2k$. Without Theorem~\ref{thm:hw-odd}, output pins can glitch on odd fetch edges $2k + 1$ and corrupt the serial display. Theorem~\ref{thm:hw-odd} rules out fetch-edge glitches unconditionally, even without the stack condition. Theorem~\ref{thm:hw} is also an equality for every $k$, so it proves progress rather than mere safety: $2k$ clock edges always execute $k$ instructions. In the end-to-end theorem (Sect.~\ref{sec:e2e}), the compiler discharges the stack condition at every step and turns that premise into a conclusion.
+\item \emph{Power-on memory outputs.} Theorem~\ref{thm:hw} assumes
+only that the machine starts in a fetch cycle and leaves the block RAM
+output registers ($\mathrm{ir}, c, m$) arbitrary, because
+$\mathrm{abs}$ ignores them. At power-on, the FPGA leaves block RAM
+outputs undefined. Because the first cycle is always a fetch, it
+overwrites all three output registers before the first execute cycle
+reads them.
+\item \emph{Both stack bounds.} The stack condition closes both ends
+ of the mismatch between the total ISA and finite hardware. On
+ underflow, hardware reads stale registers or stack RAM instead of 0
+ (for example, \lean{sw} on a one-word stack writes to a stale address
+ rather than 0). On overflow, the 8-bit stack pointer wraps modulo
+ 256: pushing at depth 255 wraps $\mathrm{sp}$ to 0 and empties the
+ abstract stack. A separate frame lemma on the ISA checks that each
+ instruction's required operand count is never too small. If any entry
+ is missing, that proof fails.
+\item \emph{Exact input timing.} Sampling $x'(i) = x(2i + 1)$ matches
+the two-cycle I/O rhythm. The fetch edge $2i$ ignores the button pins
+so a load during the execute cycle reads the pre-instruction port
+state. Only the execute edge $2i + 1$ captures the button word into
+port \lean{0x403}.
+\item \emph{Pin stability and progress.} Theorem~\ref{thm:hw} observes
+the computer only at even clock edges $2k$. Without
+Theorem~\ref{thm:hw-odd}, output pins can glitch on odd fetch edges
+$2k + 1$ and corrupt the serial display. Theorem~\ref{thm:hw-odd}
+rules out fetch-edge glitches unconditionally, even without the stack
+condition. Theorem~\ref{thm:hw} is also an equality for every $k$, so
+it proves progress rather than mere safety: $2k$ clock edges always
+execute $k$ instructions. In the end-to-end theorem
+(Sect.~\ref{sec:e2e}), the compiler discharges the stack condition at
+every step and turns that premise into a conclusion.
 \end{compactenum}
 
 \paragraph{The proof mechanics.}
-Two obstacles defeat a direct proof.
-First, unfolding NAND gates into Boolean formulas duplicates the formula of a shared wire everywhere that wire is used.
-For the \GatesFullAdder-gate full adder alone, the unfolded sum mentions input \lean{a} nine times, and each higher level multiplies copies again.
-Second, reasoning about clock edges, block RAM latency, and stack pointers over thousands of NAND gates tangles combinational logic with time.
-The proof avoids both traps by splitting into five layers.
-Each layer discharges one concern once, so the layers above it never deal with it again:\nopagebreak
+Two obstacles defeat a direct proof. First, unfolding NAND gates into
+Boolean formulas duplicates the formula of a shared wire everywhere
+that wire is used. For the \GatesFullAdder-gate full adder alone, the
+unfolded sum mentions input \lean{a} nine times, and each higher level
+multiplies copies again. Second, reasoning about clock edges, block
+RAM latency, and stack pointers over thousands of NAND gates tangles
+combinational logic with time. The proof avoids both traps by
+splitting into five layers. Each layer discharges one concern once, so
+the layers above it never deal with it again:\nopagebreak
 \begin{compactenum}
-\item \emph{Compositional circuits and typed buses.} One induction on cells proves that evaluation distributes over sequencing: $(m \mathbin{\lean{>{}>=}} f).\lean{eval} = (f\;m.\lean{eval}).\lean{eval}$. We prove each sub-circuit once and rewrite larger circuits with its specification, so higher proofs never unfold a NAND gate. Exhaustive truth tables prove the five basic gates. On buses, four indexing and traversal laws reduce every bitwise gate and wire-slicing operation to comparing bit $i$ on both sides, while only the zero test needs induction. Every theorem holds for arbitrary bus width $n$, so one proof serves 16-bit words, 12-bit addresses, 10-bit RAM indices, and 8-bit stack pointers.
-\item \emph{Arithmetic, selectors, and the ALU.} An 8-row truth table verifies the full adder against Lean's bit-vector full adder. Induction on bus width proves both carry-out and sum of the ripple-carry adder. Two bit-vector lemmas split a sum at bit~0 to match the first full adder. One theorem for the multiplexer tree reduces any selector directly to the leaf chosen by its select bus and removes every multiplexer from downstream proofs. With it, the ALU proof splits the 3-bit opcode into eight cases with zero multiplexers and closes subtraction and both comparisons via three two's-complement facts, for all widths $n$.
-\item \emph{Erasing the gates via a cycle model.} To separate gates from time, we define an intermediate \emph{cycle model}: pure word-level functions giving the next registers, memory controls, and port registers of one clock cycle, with no gates. We first prove the decoder for all $2^{16}$ words by collapsing non-zero kinds (whose control codes ignore their 12-bit operand) into the two 16-entry selector tables. We then equate the CPU circuit to the CPU cycle by splitting on the 22 cases of the ISA decoder, and wrap it with the address-range checks and port-write logic. From this equation onward, no NAND gate appears in any proof.
-\item \emph{Two-cycle ISA simulation.} Next, we prove that from a fetch cycle, two clock edges of the cycle model equal one ISA step under the stack condition and return to a fetch cycle. Every instruction follows one of three stack patterns: grow, keep, or shrink. Two stack-memory lemmas handle pointer updates: depth below 255 prevents 8-bit wrap on pushes (leaving deeper words intact), and non-empty depth prevents underflow on pops (rejoining $\mathrm{stk}[\mathrm{sp} - 1]$ with the stack below it). Three address lemmas match the split 10-bit RAM and 2-bit port array to the flat 1,028-word ISA space via modular arithmetic. One subtlety forces splitting ALU instructions into all eight operations (20 cases total). When $\mathrm{sp} = 1$, the ISA pops 0 for the missing second operand while hardware passes stale register $n$, so unfolding the ALU specification confirms that unary \lean{not} and \lean{shr} ignore it. Writing $\mathrm{sp}$ as the required operand count plus a remainder lets list slicing reduce symbolically, and every case closes by computation.
-\item \emph{Induction over clock edges.} Both main theorems begin by replacing the gate-level circuit with the cycle model, then induct on $k$ while generalizing the state and input stream. Theorem~\ref{thm:hw} applies the two-cycle lemma at each step. Each step preserves the fetch-cycle invariant and shifts the input stream by two edges. Theorem~\ref{thm:hw-odd} combines two one-cycle facts: a fetch edge leaves all four port registers unchanged (closing the base case), and every clock edge flips the cycle flag (so two edges return to a fetch cycle).
+\item \emph{Compositional circuits and typed buses.} One induction on
+cells proves that evaluation distributes over sequencing: $(m
+\mathbin{\lean{>{}>=}} f).\lean{eval} =
+(f\;m.\lean{eval}).\lean{eval}$. We prove each sub-circuit once and
+rewrite larger circuits with its specification, so higher proofs never
+unfold a NAND gate. Exhaustive truth tables prove the five basic
+gates. On buses, four indexing and traversal laws reduce every bitwise
+gate and wire-slicing operation to comparing bit $i$ on both sides,
+while only the zero test needs induction. Every theorem holds for
+arbitrary bus width $n$, so one proof serves 16-bit words, 12-bit
+addresses, 10-bit RAM indices, and 8-bit stack pointers.
+\item \emph{Arithmetic, selectors, and the ALU.} An 8-row truth table
+verifies the full adder against Lean's bit-vector full adder.
+Induction on bus width proves both carry-out and sum of the
+ripple-carry adder. Two bit-vector lemmas split a sum at bit~0 to
+match the first full adder. One theorem for the multiplexer tree
+reduces any selector directly to the leaf chosen by its select bus and
+removes every multiplexer from downstream proofs. With it, the ALU
+proof splits the 3-bit opcode into eight cases with zero multiplexers
+and closes subtraction and both comparisons via three two's-complement
+facts, for all widths $n$.
+\item \emph{Erasing the gates via a cycle model.} To separate gates
+from time, we define an intermediate \emph{cycle model}: pure
+word-level functions giving the next registers, memory controls, and
+port registers of one clock cycle, with no gates. We first prove the
+decoder for all $2^{16}$ words by collapsing non-zero kinds (whose
+control codes ignore their 12-bit operand) into the two 16-entry
+selector tables. We then equate the CPU circuit to the CPU cycle by
+splitting on the 22 cases of the ISA decoder, and wrap it with the
+address-range checks and port-write logic. From this equation onward,
+no NAND gate appears in any proof.
+\item \emph{Two-cycle ISA simulation.} Next, we prove that from a
+fetch cycle, two clock edges of the cycle model equal one ISA step
+under the stack condition and return to a fetch cycle. Every
+instruction follows one of three stack patterns: grow, keep, or
+shrink. Two stack-memory lemmas handle pointer updates: depth below
+255 prevents 8-bit wrap on pushes (leaving deeper words intact), and
+non-empty depth prevents underflow on pops (rejoining
+$\mathrm{stk}[\mathrm{sp} - 1]$ with the stack below it). Three
+address lemmas match the split 10-bit RAM and 2-bit port array to the
+flat 1,028-word ISA space via modular arithmetic. One subtlety forces
+splitting ALU instructions into all eight operations (20 cases total).
+When $\mathrm{sp} = 1$, the ISA pops 0 for the missing second operand
+while hardware passes stale register $n$, so unfolding the ALU
+specification confirms that unary \lean{not} and \lean{shr} ignore it.
+Writing $\mathrm{sp}$ as the required operand count plus a remainder
+lets list slicing reduce symbolically, and every case closes by
+computation.
+\item \emph{Induction over clock edges.} Both main theorems begin by
+replacing the gate-level circuit with the cycle model, then induct on
+$k$ while generalizing the state and input stream.
+Theorem~\ref{thm:hw} applies the two-cycle lemma at each step. Each
+step preserves the fetch-cycle invariant and shifts the input stream
+by two edges. Theorem~\ref{thm:hw-odd} combines two one-cycle facts: a
+fetch edge leaves all four port registers unchanged (closing the base
+case), and every clock edge flips the cycle flag (so two edges return
+to a fetch cycle).
 \end{compactenum}
 
 % % ---------------------------------------------------------------------------------------------
@@ -674,16 +790,23 @@ software stack is much harder. To program the computer we want a
 high-level programming language with named variables, arrays, loops,
 and functions. However, proving a compiler directly for such a
 language is complex. For example in CompCert~\cite{leroy2009compcert},
-the verified C compiler, the correctness proof takes 76\% of the code
-base, over five times the compiler itself. The approach we have
-followed so far, and which is still work in progress, is to split the
-software stack in two. A trusted front end lowers source code into a
-tiny \emph{core language}, where all compiler and game proofs start.
-We define the core language, with the source language on top of it,
-and its compiler to machine code. We then prove the compiler correct
-with respect to the instruction set.
+the verified C compiler, the correctness proof is about five times the
+size of the compiler itself. The approach we have followed so far, and
+which is still work in progress, is to split the software stack in
+two. A trusted front end lowers source code into a tiny \emph{core
+language}, where all compiler and game proofs start. We define the
+core language, with the source language on top of it, and its compiler
+to machine code. We then prove the compiler correct with respect to
+the instruction set.
 
-\begin{figure}[t]
+Fig.~\ref{fig:levels} shows four lines from the game across the stack.
+The front end maps parameters \lean{c} and \lean{d} and local \lean{n}
+to fixed RAM addresses, folds \lean{UP} to 0, and numbers the function
+\lean{proc 10}. Each variable read compiles to \lean{push} and
+\lean{lw}, each variable write to \lean{swa}, and each instruction to
+one 16-bit ROM word.
+
+\begin{figure}[tbp]
 \centering
 \begin{minipage}[t]{0.18\textwidth}
 {\scriptsize\textbf{Source}}
@@ -725,24 +848,20 @@ proc 10:
 ...
 \end{lstlisting}
 \end{minipage}
-\caption{Four lines of Snake at four levels. The assembly shows the ROM address of each
-instruction, and Table~\ref{tab:isa} gives the encoding of the machine words.}
+\caption{Four lines of Snake at four levels (with the empty
+\lean{else: skip} branch omitted in the core language). The assembly
+shows the ROM address of each instruction, and Table~\ref{tab:isa}
+gives the encoding of the machine words.}
 \label{fig:levels}
 \end{figure}
-
-Fig.~\ref{fig:levels} shows four lines from the game across the stack.
-The front end maps parameters \lean{c} and \lean{d} and local \lean{n}
-to fixed RAM addresses, folds \lean{UP} to 0, and numbers the function
-\lean{proc 10}. Each variable read compiles to \lean{push} and
-\lean{lw}, each variable write to \lean{swa}, and each instruction to
-one 16-bit ROM word.
 
 % ---------------------------------------------------------------------------------------------
 \subsection{The Core Language}\label{sec:core}
 
 The core language (Fig.~\ref{fig:core}) is deliberately small as every
-feature adds proof work. We therefore take a few shortcuts. So far they did not
-hinder the few games we have developed, but this is work in progress.
+feature adds proof work. We therefore take a few shortcuts. So far they
+have not hindered the games we have developed, but this is work in
+progress.
 %
 \begin{itemize}[$-$]
 \item \emph{Frame loop.} There are no general loops. A program has the
@@ -753,58 +872,63 @@ $s$ that many times. Procedures cannot be recursive either, so every
 statement terminates. This is enough because a game does a bounded
 amount of work per frame.
 \item \emph{Button input.} A program reads the buttons only once per
-frame. The environment overwrites the button port \lean{0x403} after
-every instruction (Sect.~\ref{sec:io}).
+frame. Because the environment overwrites the button port \lean{0x403}
+after every instruction (Sect.~\ref{sec:io}), reading it directly
+inside expressions would make a term such as \lean{key + key} depend on
+how many instructions the compiler emits. Instead, no expression reads
+\lean{0x403}; the frame wrapper copies it once per frame into a
+designated RAM cell $\kw{key:}~\kw{m}[a]$, which \lean{loop} reads like
+any variable.
 \item \emph{Words and addresses.} There are no types and no names.
 Every value is a 16-bit word, where 0 is false and any other value is
-true. A variable is a 10-bit RAM address, written $m[a]$, and an
-indexed access $m[e]$ uses only the low 10 bits of $e$. Proofs thus
+true. A variable is a 10-bit RAM address, written $\kw{m}[a]$, and an
+indexed access $\kw{m}[e]$ uses only the low 10 bits of $e$. Proofs thus
 need no typing rules and no symbol tables, and no access can fail. An
 index out of range wraps around silently. It still cannot reach the
 ports at \lean{0x400}--\lean{0x403}, and the game proofs check their
 own bounds. The front end maps the names of the source language to
 addresses.
 \item \emph{Procedures.} A procedure has no parameters and no result,
-and it cannot be recursive. Procedure $k$ can call only procedures $0$
-to $k - 1$, and any other call acts as \lean{skip}. Calls thus
-terminate, and the compiler bounds the stack depth in one pass. No
-procedure is active twice, so the front end keeps each parameter,
-local, and result in a fixed RAM cell.
+and it cannot be recursive. Procedure $k$ can call only earlier
+procedures $0$ to $k - 1$, while \lean{setup} and \lean{loop} can call
+all procedures $0$ to $N - 1$; any other call acts as \lean{skip}.
+Calls thus terminate, and the compiler bounds the stack depth in one
+pass. No procedure is active twice, so the front end keeps each
+parameter, local, and result in a fixed RAM cell.
 \end{itemize}
 
-% The remaining forms follow the hardware. Literals have 15 bits, as in
-% \lean{push}. The operators are the eight ALU operations, and
-% \lean{<{}<~1} computes $e + e$ because the ALU has no left shift. The
-% statement $p = e$ writes one of the output ports \lean{ctl},
-% \lean{mosi}, and \lean{sck} (Sect.~\ref{sec:io}), and no expression
-% reads them.
+The remaining forms mirror the hardware directly: 15-bit literals match
+\lean{push}, the operators are the ALU operations (plus \lean{<{}<~1} as
+$e + e$), and $p = e$ writes one of the write-only output ports
+\lean{ctl}, \lean{mosi}, or \lean{sck} (Sect.~\ref{sec:io}).
 
-\newcommand{\kw}[1]{\texttt{#1}}
 \begin{figure}[t]
 \footnotesize
 $
 \begin{array}{@{}r@{\;}c@{\;}l@{}}
-e & ::= & k \mid m[a] \mid m[e] \mid e \oplus e \mid {\sim}e \mid e\,\kw{>{}>}\,1 \mid e\,\kw{<{}<}\,1\\
-s & ::= & \kw{skip} \mid m[a] = e \mid m[e] = e \mid p = e \mid s;\,s \mid \kw{if}~e\kw{:}~s~\kw{else:}~s \mid \kw{rep}~e\kw{:}~s \mid \kw{call}~f\\
-P & ::= & \kw{proc}~0\kw{:}~s~\ldots~\kw{proc}~(m{-}1)\kw{:}~s~~\kw{setup:}~s~~\kw{key:}~m[a]~~\kw{loop:}~s
+e & ::= & k \mid \kw{m}[a] \mid \kw{m}[e] \mid e \oplus e \mid {\sim}e \mid e\,\kw{>{}>}\,1 \mid e\,\kw{<{}<}\,1\\
+s & ::= & \kw{skip} \mid \kw{m}[a] = e \mid \kw{m}[e] = e \mid p = e \mid s;\,s \mid \kw{if}~e\kw{:}~s~\kw{else:}~s \mid \kw{rep}~e\kw{:}~s \mid \kw{call}~f\\
+P & ::= & \kw{proc}~0\kw{:}~s~\ldots~\kw{proc}~(N{-}1)\kw{:}~s~~\kw{setup:}~s~~\kw{key:}~\kw{m}[a]~~\kw{loop:}~s
 \end{array}
 $
-\caption{The core language ($m \ge 0$ procedures). Here $k < 2^{15}$, $a < 1{,}024$, $p$ is \lean{ctl}, \lean{mosi}, or
+\caption{The core language ($N \ge 0$ procedures). Here $k < 2^{15}$, $a < 1{,}024$, $f \in \mathbb{N}$ is a procedure index, $p$ is \lean{ctl}, \lean{mosi}, or
 \lean{sck}, and $\oplus$ is $+$, $-$, $\&$, $|$, $==$, or unsigned $<$.}
 \label{fig:core}
 \end{figure}
 
 The semantics is thus a total recursive Lean function with no step
-counter (\Cf Appendix~\ref{app:compiler}). A core state
+counter (Appendix~\ref{app:compiler}). Writing $\mathrm{Addr}$ for the
+10-bit RAM addresses and $\mathrm{Port}$ for the three output ports
+(\lean{ctl}, \lean{mosi}, \lean{sck}), a core state
 $\sigma_{\mathrm{CL}} = \langle \mathrm{mem}, \mathrm{out} \rangle$
 pairs memory ($\mathrm{mem} : \mathrm{Addr} \to
 \mathrm{Word}$) with a newest-first port-write log ($\mathrm{out} :
 \mathrm{List}(\mathrm{Port} \times \mathrm{Word})$). Folding over the
-procedure list builds the environment $\rho$. A procedure sees
-only earlier procedures. Given a per-frame button stream $\kappa :
-\mathbb{N} \to \mathrm{Word}$, $\mathrm{state}(P, \kappa, 0)$ runs
-\lean{setup} once from zeroed memory and an empty log. From
-$\mathrm{state}(P, \kappa, k)$, frame $k$ writes $\kappa(k)$ into
+procedure list builds the environment $\rho$ of state transformers,
+where each procedure sees only earlier ones. Given a per-frame button
+stream $\kappa : \mathbb{N} \to \mathrm{Word}$, $\mathrm{state}(P,
+\kappa, 0)$ runs \lean{setup} once from zeroed memory and an empty log.
+From $\mathrm{state}(P, \kappa, k)$, frame $k$ writes $\kappa(k)$ into
 \lean{key} and runs \lean{loop} to produce $\mathrm{state}(P, \kappa,
 k + 1)$.
 
@@ -815,15 +939,17 @@ them in a small source language that adds names, arrays, \lean{for}
 loops, richer operators, and functions with parameters and a result
 (Appendix~\ref{app:lang}). A front end (\SlocFrontEndImpl lines)
 parses a program and lowers it to the core language: it prepends the
-display library, folds constants, and gives each variable, parameter,
-and result a fixed RAM address. A call therefore cannot appear inside
-an expression, where it could overwrite the cells of another call. The
-front end is unverified (Sect.~\ref{sec:trust}), and the lowering is
-the only definition of the source language. This is acceptable because
-the game proofs verify the lowered core program: a front-end bug that
-breaks the rules of a game fails its proof. The display library and
-our games are written in this language, and Appendix~\ref{app:lang}
-lists Snake in full.
+display library (which writes to the output ports directly), folds
+constants (synthesizing 16-bit literals $\ge 2^{15}$ from 15-bit core
+literals), and gives each variable, parameter, and result a fixed RAM
+address. A call therefore cannot appear inside an expression, where it
+could overwrite the parameter or return cells of another call (such as
+\lean{f(1) + f(2)} or \lean{g(g(1))}). The front end is unverified
+(Sect.~\ref{sec:trust}), and the lowering is the only definition of the
+source language. This is acceptable because the game proofs verify the
+lowered core program: a front-end bug that breaks the rules of a game
+fails its proof. The display library and our games are written in this
+language, and Appendix~\ref{app:lang} lists Snake in full.
 
 % ---------------------------------------------------------------------------------------------
 \subsection{The Compiler}\label{sec:compiler}
@@ -831,55 +957,42 @@ lists Snake in full.
 The compiler translates a core program directly into ISA instructions.
 Its output is a \emph{ROM program}: a list of instructions with all
 jump offsets and call addresses resolved, paired with a proof that it
-fits in the available ROM. A function encodes each instruction into
-its 16-bit word. One theorem proves that decoding any ROM address
-gives back the original instruction. The assembly in
-Fig.~\ref{fig:levels} is only a printed listing of a ROM program.
-% Five
-% choices keep code generation and its proof compact:\nopagebreak
-% \begin{compactenum}
-% \item \emph{Single-pass stack compilation.} One structural recursion
-% emits postfix code with no intermediate representation, no register
-% allocator, and no temporary RAM, because hardware separates the stack
-% from data RAM.
-% \item \emph{Relative jumps and topological procedures.} Branches and
-% loops compute relative offsets from block lengths. Compiling
-% procedures in order fixes every callee address before any caller emits
-% \lean{call}, with no labels or backpatching.
-% % \item \emph{Strict stack discipline.} Expressions push one word and
-% % statements preserve the stack, so \lean{rep} holds its counter on the
-% % stack. Two instructions leave a word behind, because no instruction
-% % shrinks the stack by more than one word (Sect.~\ref{sec:isa}):
-% % \lean{sw} pops the value but keeps the address, and \lean{ret} pops
-% % the return address but keeps the result above it. A statement must
-% % remove such a word, or every store and every call would grow the
-% % stack. A dynamic store therefore ends with \lean{sw; drop}. A
-% % procedure has no result, so it ends with \lean{push 0; ret} to give
-% % \lean{ret} a word to keep, and the caller follows \lean{call} with
-% % \lean{drop} to remove this 0.
-% \item \emph{Dynamic address masking.} Dynamic loads and stores append
-% \lean{push 0x3FF; and} to wrap the computed index modulo 1,024.
-% \item \emph{Static stack-depth checking.} 
-% % Two recursive functions
-% % compute conservative static upper bounds on added stack depth. Each
-% % procedure takes $\max(2, d + 1)$ for body bound $d$ to cover its
-% % return address and \lean{push 0}.
-% The compiler rejects programs whose \lean{setup} or \lean{loop} bound
-% exceeds 255 or over 2,048 ROM words, guaranteeing the stack condition
-% statically.
-% \end{compactenum}
-%
+fits in the ROM. A function encodes each instruction into its 16-bit
+word, and one theorem proves that decoding any ROM address gives back
+the original instruction within the program (and \lean{nop} past the
+end). The assembly in Fig.~\ref{fig:levels} is only a printed listing
+of a ROM program.
+
+A single structural pass emits postfix stack code with no intermediate
+representation, register allocator, or temporary RAM: expressions push
+one word, and statements preserve stack height. Because no ISA
+instruction may shrink the stack by more than one word
+(Sect.~\ref{sec:isa}), dynamic stores append \lean{drop} after
+\lean{sw}, procedures end with \lean{push 0; ret}, and callers follow
+\lean{call} with \lean{drop}. Dynamic loads and stores emit
+\lean{push 0x3FF; and} to mask indices modulo 1,024, isolating RAM from
+the ports. Compiling procedures in order and using relative jump
+offsets fixes every target in one pass. Two recursive functions compute
+conservative upper bounds on added stack depth, and the compiler
+rejects any program whose \lean{setup} or \lean{loop} bound exceeds 255
+or whose code exceeds 2,048 ROM words; acceptance thus guarantees the
+stack condition statically.
+
 The compiler places six contiguous blocks in ROM:\nopagebreak
 \begin{center}
 \vspace{-4pt}
 \includegraphics[width=0.96\textwidth]{figures/rom-layout.pdf}
 \vspace{-4pt}
 \end{center}
-The two relative jumps skip procedures at startup and loop back from
-\lean{E} to \lean{L}. In \lean{rep}, \lean{dup} copies the counter
-before \lean{jz} tests and pops it: zero exits to \lean{drop}, while
-nonzero subtracts 1, runs the body above the counter, and jumps back.
-Appendix~\ref{app:compiler} (Table~\ref{tab:compile}) gives all rules.
+Address \lean{0} jumps over the procedures to \lean{setup} at \lean{A},
+after which execution enters the frame loop at \lean{L}: three
+instructions (\lean{push 0x403; lw; swa key}) copy the buttons into
+\lean{key}, \lean{loop} runs, and a relative jump at \lean{E} loops
+back to \lean{L}. In \lean{rep}, \lean{dup} copies the counter on the
+stack before \lean{jz} tests and pops it: zero exits to \lean{drop},
+while nonzero subtracts~1, runs the body above the counter, and jumps
+back. Appendix~\ref{app:compiler} (Table~\ref{tab:compile}) gives all
+rules.
 
 % ---------------------------------------------------------------------------------------------
 \subsection{Proving the Compiler}\label{sec:compiler-proof}
@@ -898,21 +1011,24 @@ therefore also establish the stack condition at every executed step,
 which leaves compiler acceptance as the sole premise of the end-to-end
 theorem (Sect.~\ref{sec:e2e}).
 
-Suppose compiling core program $P$ succeeds with ROM program $p$. Let
-$\mathit{rom}$ be the 2,048-word ROM of $p$, let
-$\sigma_{\mathrm{init}} = \langle 0, [], \lambda \_.\, 0 \rangle$ be
-the initial ISA state, and let $L$ be the frame-loop start address.
-For an instruction-indexed button stream $x' : \mathbb{N} \to
-\mathrm{Word}$, write $M(j) =
+Let $\sigma_{\mathrm{init}} = \langle 0, [], \lambda \_.\, 0 \rangle$ be
+the initial ISA state (program counter $\mathrm{pc} = 0$, empty stack,
+and zeroed data memory $\mathrm{ram}$). For a 2,048-word ROM
+$\mathit{rom}$ and an instruction-indexed button stream $x' :
+\mathbb{N} \to \mathrm{Word}$, write $M(j) =
 \mathrm{run}_{\mathrm{ISA}}(\mathit{rom}, x', \sigma_{\mathrm{init}},
 j)$ (Theorem~\ref{thm:hw}). Let $\mathrm{log}(\mathit{rom}, M, n)$
-prepend $(q, v)$ whenever step $j < n$ executes \lean{swa} or
-\lean{sw} writing $v$ to an output port $q \in \{\lean{ctl},
-\lean{mosi}, \lean{sck}\}$.
+start from the empty list and, for $j = 0, \dots, n - 1$ in order,
+prepend $(q, v)$ whenever step $j$ executes \lean{swa} or \lean{sw}
+writing $v$ to an output port $q \in \{\lean{ctl}, \lean{mosi},
+\lean{sck}\}$.
 
 \begin{theorem}[Compiler Correctness]
 \label{thm:cc}
-If compiling $P$ succeeds with output $p$, then for every button stream $x' : \mathbb{N} \to \mathrm{Word}$ there exists a frame-time sequence $t : \mathbb{N} \to \mathbb{N}$ such that:
+If compiling core program $P$ succeeds with ROM program $p$ (yielding
+ROM $\mathit{rom}$ and frame-loop start address $L$), then for every
+button stream $x' : \mathbb{N} \to \mathrm{Word}$ there exists a
+frame-time sequence $t : \mathbb{N} \to \mathbb{N}$ such that:
 \begin{compactenum}
 \item \emph{Stack safety.} Every $M(j)$ ($j \in \mathbb{N}$) satisfies
 the stack condition (no underflow and depth at most 255).
@@ -935,28 +1051,28 @@ we have $\mathrm{log}(\mathit{rom}, M, t(k)) =
 % equate each hardware output port register with its newest value in
 % $\mathrm{log}$ at every clock edge.
 
-Each clause is there for a reason. Stack safety must hold at every
-step, not only at frame starts, because Theorem~\ref{thm:hw} needs it
-for each instruction. The frames clause makes $t$ the exact sequence
-of visits to the frame-loop start $L$. No visit is skipped and the
-next one always comes, so the theorem proves progress as well as
-safety. Agreement is the correctness itself. It also fixes which
-buttons frame $i$ sees: the word $x'(t(i))$, which the environment
-writes after the first instruction of the frame and which the second
-instruction reads. Under Theorem~\ref{thm:hw}, this is the button word
+Stack safety must hold at every step, not only at frame starts,
+because Theorem~\ref{thm:hw} needs it for each instruction. The frames
+clause makes $t$ the exact sequence of visits to the frame-loop start
+$L$. No visit is skipped and the next one always comes, so the theorem
+proves progress as well as safety. Agreement is the correctness
+itself. It also fixes which buttons frame $i$ sees: the word
+$x'(t(i))$, which the environment writes after the first instruction
+of the frame (\lean{push 0x403}) and which the second instruction
+(\lean{lw}) reads. Under Theorem~\ref{thm:hw}, this is the button word
 at clock edge $2t(i) + 1$. Finally, the only premise is that
 compilation succeeds, with no manual stack bound or well-formedness
 proof.
 
 \paragraph{The proof mechanics.}
 
-Unlike the hardware proofs which were manageable, the compiler proof
-is harder, taking \SlocCompilerProof lines (\SlocCompilerThms
-theorems) and verifies compiled code against the ISA with ports.
+Unlike the hardware proofs, which were manageable, the compiler proof
+is harder: it takes \SlocCompilerProof lines (\SlocCompilerThms
+theorems) to verify compiled code against the ISA with ports.
 % 612 / 68 = 9. If sloc.tex changes, calculate the ratio again.
 The compiler itself has only \SlocCompilerImpl lines, so the proof is
-nine times its size.
-Currently the proof was completed by LLM.
+nine times its size. The current proof was written with the help of an
+LLM while we continue to iterate on the language and compiler design.
 It does not induct on machine steps directly. Instead, it proves a
 Hoare-style total-correctness triple for each piece of compiled code
 by structural induction on expressions, statements, and the procedure
@@ -1394,44 +1510,48 @@ code, in definitions, in proofs, and in tests.}
 % % ---------------------------------------------------------------------------------------------
 \section{Conclusion}\label{sec:conclusion}
 
-% We asked whether a computing stack at the scale of nand2tetris can be both real and verified. Our
-% answer is yes. A 16-bit stack processor of \GatesComputer NAND gates runs Snake on an entry-level
-% FPGA. One theorem connects a core program with this circuit: if the compiler accepts the program,
-% then for every sequence of button presses, the circuit reaches every frame of the program with the
-% same memory and the same port writes. A second theorem carries the rules of Snake down to the same
-% circuit, with no premise left.
+We asked whether a computing stack at the scale of nand2tetris can
+be both real and verified. Our answer is yes. A 16-bit stack
+processor of \GatesComputer NAND gates runs Snake on an entry-level
+FPGA. One theorem connects a core program with this circuit: if the
+compiler accepts the program, then for every sequence of button
+presses, the circuit reaches every frame of the program with the
+same memory and the same port writes.
 
-% Four lessons stand out. The instruction set is where the two halves meet, so the end-to-end theorem
-% is a short composition of the hardware and the compiler theorems. The hardware has one side
-% condition, the stack condition, and since the compiler pays for it, the final theorem has it as a
-% conclusion, not as a premise. The core language has a total semantics by structural recursion, and
-% the model of \lean{setup} and \lean{loop} still lets the theorems speak about a run that never ends.
-% Finally, the game proof showed us where the human work belongs: an AI assistant wrote a long proof
-% that the kernel checks, while the rules, the statements, and the rest of the trusted base, which a
-% person must read, stay short.
+On the verification side, the two halves of the stack felt very
+different. The hardware proofs are concise, at roughly a 1:1
+proof-to-code ratio, and remained easy to follow from start to finish.
+The software proofs were much less so. For a \SlocCompilerImpl-line
+compiler, a \SlocCompilerProof-line proof (a 9:1 ratio) is simply
+overwhelming. Here, LLMs proved to be both a blessing and a curse.
+They let us experiment quickly. We can write the specifications and
+theorem statements and let an LLM fill in the proofs, making it cheap
+to try different language and compiler designs. At the same time,
+proofs that work out as if by magic are hard to follow and quickly
+outgrew our understanding. The premise of this project was that
+nothing is left to magic, and on the software side that premise does
+not yet hold.
 
-% More games can be added. Pong has \LangLinesPong lines of program, \SlocPongSpecImpl lines of rules,
-% and \SlocPongCorrectProof lines of proof, and it relies without change on the whole stack and its
-% theorem, the display library, and the shared lemmas about the core language.
+Much is left for further work. We want to improve the source language
+and work on the compiler proof. With a small bootloader that could fir
+in the unused RAM we could read a program from an SD card (the display
+comes equiped with an SD card reader). New program then would not need
+to reflush ROM. It would be nice to design a 3D-printed enclosure in
+the style of a small Game Boy. Finally, it would be nice to turn into
+a step-by-step tutorial.
 
-% The limits are those of Sect.~\ref{sec:trust}: the front end and the Verilog printer are only
-% tested, and no theorem covers the timing of the chip, the time between two port writes, or the
-% picture on the display. Next, we want to improve the source language and eventually verify its front
-% end. We also plan a boot loader that reads a program from an SD card, so that a new program needs no
-% new write of the ROM into the flash, and a 3D-printed enclosure in the style of a Game Boy.
+\paragraph{Artifact.}
+The project is opened source available
+on~\url{https://github.com/fikovnik/icicle}.
 
-% \paragraph{Artifact.}
-% \todo[inline]{A Zenodo artifact: the Lean sources, the figures, the bitstream, and the
-% instructions to build and flash it.}
-
-% \paragraph{AI Use Declaration.}
-% We used an LLM, Claude Code, to improve the grammar, the spelling, and
-% the readability of this paper. We also used it to help with the
-% proofs, and for general questions about Lean and Verilog. For the
-% hardware, it helped us with bugs and with the simplification of
-% proofs. For the correctness of the compiler, we used it to structure
-% the proof. For the game, Claude Code wrote both the specification,
-% based on the source language, and the proof.
+\paragraph{AI Use Declaration.}
+LLM, Antropic's Claude Code was used to help us with Lean in general
+and with proofs in particular. It helped us significantly to get
+started and to write the compiler proof and the games proofs. It also
+help us fix problems in the code and debug issues with Verilog and
+write the display control routines. Next to all of that we also used
+it to improve the grammar, the spelling, and the readability of this
+paper. 
 
 \bibliographystyle{splncs04}
 \bibliography{references}
@@ -1449,8 +1569,8 @@ Expression evaluation $\sem{e}(\mu)$ and statement execution $\sem{s}_\rho(\sigm
 {\footnotesize\setlength{\jot}{1pt}
 \begin{align*}
 \sem{k}(\mu) &= \mathrm{zext}_{16}(k) &
-\sem{m[a]}(\mu) &= \mu(a) \\
-\sem{m[i]}(\mu) &= \mu(\mathrm{trunc}_{10}(\sem{i}(\mu))) &
+\sem{\kw{m}[a]}(\mu) &= \mu(a) \\
+\sem{\kw{m}[i]}(\mu) &= \mu(\mathrm{trunc}_{10}(\sem{i}(\mu))) &
 \sem{e_1 \oplus e_2}(\mu) &= \mathrm{alu}(\oplus, \sem{e_1}(\mu), \sem{e_2}(\mu)) \\
 \sem{{\sim}e}(\mu) &= \mathrm{alu}(\lean{not}, 0, \sem{e}(\mu)) &
 \sem{e \mathbin{\lean{>{}>}} 1}(\mu) &= \mathrm{alu}(\lean{shr}, 0, \sem{e}(\mu)) \\
@@ -1459,8 +1579,8 @@ Expression evaluation $\sem{e}(\mu)$ and statement execution $\sem{s}_\rho(\sigm
 \vspace{-1.3\baselineskip}
 \begin{align*}
 \sem{\lean{skip}}_\rho(\sigma_{\mathrm{CL}}) &= \sigma_{\mathrm{CL}} \\
-\sem{m[a] = e}_\rho(\sigma_{\mathrm{CL}}) &= \langle \mathrm{upd}(\mu, a, \sem{e}(\mu)),\; \sigma_{\mathrm{CL}}.\mathrm{out} \rangle \\
-\sem{m[i] = e}_\rho(\sigma_{\mathrm{CL}}) &= \langle \mathrm{upd}(\mu, \mathrm{trunc}_{10}(\sem{i}(\mu)), \sem{e}(\mu)),\; \sigma_{\mathrm{CL}}.\mathrm{out} \rangle \\
+\sem{\kw{m}[a] = e}_\rho(\sigma_{\mathrm{CL}}) &= \langle \mathrm{upd}(\mu, a, \sem{e}(\mu)),\; \sigma_{\mathrm{CL}}.\mathrm{out} \rangle \\
+\sem{\kw{m}[i] = e}_\rho(\sigma_{\mathrm{CL}}) &= \langle \mathrm{upd}(\mu, \mathrm{trunc}_{10}(\sem{i}(\mu)), \sem{e}(\mu)),\; \sigma_{\mathrm{CL}}.\mathrm{out} \rangle \\
 \sem{p = e}_\rho(\sigma_{\mathrm{CL}}) &= \langle \mu,\; (p, \sem{e}(\mu)) :: \sigma_{\mathrm{CL}}.\mathrm{out} \rangle \\
 \sem{s_1;\, s_2}_\rho(\sigma_{\mathrm{CL}}) &= \sem{s_2}_\rho(\sem{s_1}_\rho(\sigma_{\mathrm{CL}})) \\
 \sem{\lean{if}~c\lean{:}~s_1~\lean{else:}~s_2}_\rho(\sigma_{\mathrm{CL}}) &= \text{if }\sem{c}(\mu) \neq 0\text{ then }\sem{s_1}_\rho(\sigma_{\mathrm{CL}})\text{ else }\sem{s_2}_\rho(\sigma_{\mathrm{CL}}) \\
@@ -1469,7 +1589,7 @@ Expression evaluation $\sem{e}(\mu)$ and statement execution $\sem{s}_\rho(\sigm
 \end{align*}
 }
 Here \lean{not} and \lean{shr} ignore their first ALU operand, and $\mathrm{getD}(\rho, f, \mathrm{id})$ returns $\rho[f]$ when $f < |\rho|$ and the identity function otherwise.
-Folding across the $m$ procedures yields $\rho = \rho_m$, where $\rho_0 = []$ and $\rho_{k+1} = \rho_k \mathbin{+\!\!+} [\sem{\lean{proc}~k}_{\rho_k}]$.
+Folding across the $N$ procedures yields $\rho = \rho_N$, where $\rho_0 = []$ and $\rho_{k+1} = \rho_k \mathbin{+\!\!+} [\sem{\lean{proc}~k}_{\rho_k}]$.
 For a per-frame button stream $\kappa : \mathbb{N} \to \mathrm{Word}$, the core state at the start of frame $k$ is:
 {\footnotesize\setlength{\jot}{1pt}
 \begin{align*}
@@ -1495,16 +1615,16 @@ Each procedure $p$ emits $c = \mathcal{S}_\Gamma\sem{p} \mathbin{+\!\!+} [\lean{
 Form & Compiled code & Added depth \\
 \midrule
 $k$ & $[\lean{push}\;k]$ & $1$ \\
-$m[a]$ & $[\lean{push}\;a,\; \lean{lw}]$ & $1$ \\
-$m[i]$ & $\mathcal{E}\sem{i} \mathbin{+\!\!+} \mathrm{mask} \mathbin{+\!\!+} [\lean{lw}]$ & $\max(d(i), 2)$ \\
+$\kw{m}[a]$ & $[\lean{push}\;a,\; \lean{lw}]$ & $1$ \\
+$\kw{m}[i]$ & $\mathcal{E}\sem{i} \mathbin{+\!\!+} \mathrm{mask} \mathbin{+\!\!+} [\lean{lw}]$ & $\max(d(i), 2)$ \\
 $e_1 \oplus e_2$ & $\mathcal{E}\sem{e_1} \mathbin{+\!\!+} \mathcal{E}\sem{e_2} \mathbin{+\!\!+} [\oplus]$ & $\max(d(e_1), d(e_2) + 1)$ \\
 ${\sim}e$ & $\mathcal{E}\sem{e} \mathbin{+\!\!+} [\lean{not}]$ & $\max(d(e), 1)$ \\
 $e \mathbin{\lean{>{}>}} 1$ & $\mathcal{E}\sem{e} \mathbin{+\!\!+} [\lean{shr}]$ & $\max(d(e), 1)$ \\
 $e \mathbin{\lean{<{}<}} 1$ & $\mathcal{E}\sem{e} \mathbin{+\!\!+} [\lean{dup},\; \lean{add}]$ & $\max(d(e), 2)$ \\
 \midrule
 \lean{skip} & $[]$ & $0$ \\
-$m[a] = e$ & $\mathcal{E}\sem{e} \mathbin{+\!\!+} [\lean{swa}\;a]$ & $d(e)$ \\
-$m[i] = e$ & $\mathcal{E}\sem{i} \mathbin{+\!\!+} \mathrm{mask} \mathbin{+\!\!+} \mathcal{E}\sem{e} \mathbin{+\!\!+} [\lean{sw},\; \lean{drop}]$ & $\max(\max(d(i), 2), d(e) + 1)$ \\
+$\kw{m}[a] = e$ & $\mathcal{E}\sem{e} \mathbin{+\!\!+} [\lean{swa}\;a]$ & $d(e)$ \\
+$\kw{m}[i] = e$ & $\mathcal{E}\sem{i} \mathbin{+\!\!+} \mathrm{mask} \mathbin{+\!\!+} \mathcal{E}\sem{e} \mathbin{+\!\!+} [\lean{sw},\; \lean{drop}]$ & $\max(\max(d(i), 2), d(e) + 1)$ \\
 $p = e$ & $\mathcal{E}\sem{e} \mathbin{+\!\!+} [\lean{swa}\;\mathrm{addr}(p)]$ & $d(e)$ \\
 $s_1;\, s_2$ & $c_1 \mathbin{+\!\!+} c_2$ & $\max(d_\Gamma(s_1), d_\Gamma(s_2))$ \\
 \lean{if}~$c$\lean{:}~$s_1$~\lean{else:}~$s_2$ & $\mathcal{E}\sem{c} \mathbin{+\!\!+} [\lean{jz}\;(|c_1|+2)] \mathbin{+\!\!+} c_1$ & $\max(d(c), \max(d_\Gamma(s_1), d_\Gamma(s_2)))$ \\
@@ -1554,7 +1674,7 @@ s & ::= & \kw{var}~x = r \mid x = r \mid x[e] = r \mid f(e, \ldots) \mid \kw{if}
 d & ::= & \kw{const}~x = e \mid \kw{var}~x \mid \kw{var}~x[e] \mid \kw{fun}~f(x, \ldots)\kw{:}~b~[\kw{return}~e]
 \end{array}
 $
-\caption{The source language. A block $b$ is an indented statement list (possibly empty before \lean{return}), a program is a list of declarations $d$, and $\odot$ is \lean{+ - * \& | <{}< >{}> == != < <= > >= \&\& ||}. Products and shift amounts must be constants. Global initializers are omitted.}
+\caption{The source language. A block $b$ is an indented statement list (possibly empty before \lean{return}), a program is a list of declarations $d$, and $\odot$ is \lean{+ - * \& | <{}< >{}> == != < <= > >= \&\& ||}. Products and shift amounts must be constants. Port writes used by the display library and global initializers are omitted.}
 \label{fig:lang}
 \end{figure}
 
