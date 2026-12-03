@@ -586,7 +586,7 @@ the two LEDs of the board. Ports \lean{mosi} (\lean{0x401}) and
 input and holds the buttons.
 
 A store to an output port is a \emph{port write}. Addresses above
-\lean{0x403} read as 0 and ignore writes. The instruction set with
+the ports read as 0 and ignore writes. The instruction set with
 ports is thus the plain ISA over 1,028 data words, with one addition:
 after each instruction, the environment writes the button state into
 the input port.
@@ -639,7 +639,7 @@ state after $e$ clock edges from $\sigma_{\mathrm{HW}}$.
 \begin{theorem}[Hardware Simulation]
 \label{thm:hw}
 Let $\mathrm{abs}(\sigma_{\mathrm{HW}})$ read hardware state $\sigma_{\mathrm{HW}}$ as an ISA state: program counter $\mathrm{pc}$, the top $\mathrm{sp}$ words of $[t, n, \mathrm{stk}[\mathrm{sp}-1], \dots, \mathrm{stk}[0]]$ as the stack (dropping stale registers when $\mathrm{sp} < 2$), and the 1,028-word data space equal to $\mathrm{ram}$ on $0..1023$, $\mathrm{io}$ on $1024..1027$, and $0$ above.
-Let $\mathrm{run}_{\mathrm{ISA}}(\mathit{rom}, x', \sigma_{\mathrm{ISA}}, k)$ run $k$ ISA steps from $\sigma_{\mathrm{ISA}}$ while writing button word $x'(i)$ into port \lean{0x403} after step $i$.
+Let $\mathrm{run}_{\mathrm{ISA}}(\mathit{rom}, x', \sigma_{\mathrm{ISA}}, k)$ run $k$ ISA steps from $\sigma_{\mathrm{ISA}}$ while writing button word $x'(i)$ into the input port after step $i$.
 Set $x'(i) = x(2i + 1)$.
 If $\sigma_{\mathrm{HW}}$ starts in a fetch cycle ($\mathrm{phase} = 0$) and every state $\mathrm{run}_{\mathrm{ISA}}(\mathit{rom}, x', \mathrm{abs}(\sigma_{\mathrm{HW}}), j)$ for $j < k$ satisfies the stack condition (no underflow and depth at most 255), then
 \[
@@ -677,7 +677,7 @@ reads them.
 the two-cycle I/O rhythm. The fetch edge $2i$ ignores the button pins
 so a load during the execute cycle reads the pre-instruction port
 state. Only the execute edge $2i + 1$ captures the button word into
-port \lean{0x403}.
+the input port.
 \item \emph{Pin stability and progress.} Theorem~\ref{thm:hw} observes
 the computer only at even clock edges $2k$. Without
 Theorem~\ref{thm:hw-odd}, output pins can glitch on odd fetch edges
@@ -872,11 +872,11 @@ $s$ that many times. Procedures cannot be recursive either, so every
 statement terminates. This is enough because a game does a bounded
 amount of work per frame.
 \item \emph{Button input.} A program reads the buttons only once per
-frame. Because the environment overwrites the button port \lean{0x403}
-after every instruction (Sect.~\ref{sec:io}), reading it directly
-inside expressions would make a term such as \lean{key + key} depend on
-how many instructions the compiler emits. Instead, no expression reads
-\lean{0x403}; the frame wrapper copies it once per frame into a
+frame. Because the environment overwrites the button port after every
+instruction (Sect.~\ref{sec:io}), reading it directly inside
+expressions would make a term such as \lean{key + key} depend on how
+many instructions the compiler emits. Instead, no expression reads the
+button port; the frame wrapper copies it once per frame into a
 designated RAM cell $\kw{key:}~\kw{m}[a]$, which \lean{loop} reads like
 any variable.
 \item \emph{Words and addresses.} There are no types and no names.
@@ -885,8 +885,8 @@ true. A variable is a 10-bit RAM address, written $\kw{m}[a]$, and an
 indexed access $\kw{m}[e]$ uses only the low 10 bits of $e$. Proofs thus
 need no typing rules and no symbol tables, and no access can fail. An
 index out of range wraps around silently. It still cannot reach the
-ports at \lean{0x400}--\lean{0x403}, and the game proofs check their
-own bounds. The front end maps the names of the source language to
+memory-mapped ports above RAM, and the game proofs check their own
+bounds. The front end maps the names of the source language to
 addresses.
 \item \emph{Procedures.} A procedure has no parameters and no result,
 and it cannot be recursive. Procedure $k$ can call only earlier
@@ -986,9 +986,8 @@ The compiler places six contiguous blocks in ROM:\nopagebreak
 \end{center}
 Address \lean{0} jumps over the procedures to \lean{setup} at \lean{A},
 after which execution enters the frame loop at \lean{L}: three
-instructions (\lean{push 0x403; lw; swa key}) copy the buttons into
-\lean{key}, \lean{loop} runs, and a relative jump at \lean{E} loops
-back to \lean{L}. In \lean{rep}, \lean{dup} copies the counter on the
+instructions load the button port into \lean{key}, \lean{loop} runs,
+and a relative jump at \lean{E} loops back to \lean{L}. In \lean{rep}, \lean{dup} copies the counter on the
 stack before \lean{jz} tests and pops it: zero exits to \lean{drop},
 while nonzero subtracts~1, runs the body above the counter, and jumps
 back. Appendix~\ref{app:compiler} (Table~\ref{tab:compile}) gives all
@@ -1058,8 +1057,8 @@ $L$. No visit is skipped and the next one always comes, so the theorem
 proves progress as well as safety. Agreement is the correctness
 itself. It also fixes which buttons frame $i$ sees: the word
 $x'(t(i))$, which the environment writes after the first instruction
-of the frame (\lean{push 0x403}) and which the second instruction
-(\lean{lw}) reads. Under Theorem~\ref{thm:hw}, this is the button word
+of the frame (pushing the button-port address) and which the second
+instruction (\lean{lw}) reads. Under Theorem~\ref{thm:hw}, this is the button word
 at clock edge $2t(i) + 1$. Finally, the only premise is that
 compilation succeeds, with no manual stack bound or well-formedness
 proof.
