@@ -92,12 +92,13 @@ to see how all the different pieces fit together. The
 \emph{nand2tetris} book takes readers from NAND gates to a computer
 that runs a version of Tetris written in a custom high-level
 programming language. However, the computer lives only in a simulator,
-and each layer is checked only with tests. The aim of this project is
-to build a stack of comparable scale that is both real and verified:
-it runs a game on an entry-level FPGA, and one theorem relates the
-program to the gates. To this end, we built a 16-bit stack processor
-from NAND gates and proved in Lean~4 that it implements its
-instruction set. We combine that result with a proof of compiler
+and each layer is checked only with tests. The aim of this recently
+started project is to build a stack of comparable scale that is both
+real and verified: it runs a game on an entry-level FPGA, and one
+theorem relates the program to the gates. So far, we have built a
+16-bit stack processor from NAND gates and proved in Lean~4 that it
+implements its instruction set. While the software is still a work in
+progress, we already combine that result with a proof of compiler
 correctness for a small imperative language to obtain an end-to-end
 theorem. The circuits are implemented as functional programs in Lean
 that can be both simulated and compiled to Verilog.
@@ -1549,10 +1550,8 @@ $
 \begin{array}{@{}r@{\;}c@{\;}l@{}}
 e & ::= & n \mid x \mid x[e] \mid {!}e \mid {\sim}e \mid e \odot e\\
 r & ::= & e \mid f(e, \ldots)\\
-s & ::= & \kw{var}~x = r \mid x = r \mid x[e] = r \mid f(e, \ldots)\\
-  & \mid & \kw{if}~e\kw{:}~b~[\kw{else:}~b] \mid \kw{for}~x < e\kw{:}~b \mid \kw{skip}\\
-d & ::= & \kw{const}~x = e \mid \kw{var}~x \mid \kw{var}~x[e]\\
-  & \mid & \kw{fun}~f(x, \ldots)\kw{:}~b~[\kw{return}~e]
+s & ::= & \kw{var}~x = r \mid x = r \mid x[e] = r \mid f(e, \ldots) \mid \kw{if}~e\kw{:}~b~[\kw{else:}~b] \mid \kw{for}~x < e\kw{:}~b \mid \kw{skip}\\
+d & ::= & \kw{const}~x = e \mid \kw{var}~x \mid \kw{var}~x[e] \mid \kw{fun}~f(x, \ldots)\kw{:}~b~[\kw{return}~e]
 \end{array}
 $
 \caption{The source language. A block $b$ is an indented statement list (possibly empty before \lean{return}), a program is a list of declarations $d$, and $\odot$ is \lean{+ - * \& | <{}< >{}> == != < <= > >= \&\& ||}. Products and shift amounts must be constants. Global initializers are omitted.}
