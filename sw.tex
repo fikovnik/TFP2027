@@ -1,0 +1,369 @@
+\documentclass[runningheads]{llncs}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{mathtools}
+\usepackage{amssymb}
+\usepackage{stmaryrd}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{hyperref}
+
+\newcommand{\kw}[1]{\texttt{\textbf{#1}}}
+\newcommand{\id}[1]{\texttt{#1}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\sem}[1]{\llbracket #1 \rrbracket}
+\newcommand{\BV}[1]{\mathrm{BV}_{#1}}
+\newcommand{\Addr}{\mathrm{Addr}}
+\newcommand{\Word}{\mathrm{Word}}
+\newcommand{\PAddr}{\mathrm{PAddr}}
+\newcommand{\DAddr}{\mathrm{DAddr}}
+\newcommand{\Port}{\mathrm{Port}}
+\newcommand{\St}{\mathrm{St}}
+\newcommand{\AluOp}{\mathrm{AluOp}}
+\newcommand{\Expr}{\mathrm{Expr}}
+\newcommand{\Stmt}{\mathrm{Stmt}}
+\newcommand{\Prog}{\mathrm{Program}}
+\newcommand{\append}{\mathbin{+\!\!+}}
+\newcommand{\seqc}{\mathbin{\gg}}
+
+\begin{document}
+
+\setcounter{section}{3}
+
+% ============================================================================
+\section{The Software}
+\label{sec:software}
+
+The hardware proof of Sect.~3 stops at \id{Ports.run}.
+Addresses \code{0x000}--\code{0x3FF} hold 1024 RAM words, \code{0x400}--\code{0x402} hold the output ports (\id{ctl}, \id{mosi}, \id{sck}), and \code{0x403} gets a fresh input word after every instruction.
+That proof assumes \id{StackOk~255} at every step.
+Above this boundary sit a core language (\id{CoreLang}), a verified compiler (\id{Compiler}), and a thin source language (\id{Lang}).
+A trusted front end lowers \id{Lang} to \id{CoreLang}, and all proofs start at \id{CoreLang}.
+This split keeps the verified language specification to 63 lines of Lean.
+
+% ============================================================================
+\subsection{The Core Language}
+\label{sec:core}
+
+A compiler proof pays for every feature of its source language.
+Our first prototype used three types (\id{u16}, \id{bool}, \id{unit}), named variables, \id{while} loops, bounds traps, and small-step continuations.
+That design carried a steep proof cost.
+General \id{while} loops blocked a total evaluator in Lean.
+Names and types dragged symbol tables, typing proofs, and \id{Option} errors into every lemma.
+Array traps forced every compiler case to track a second path into a halt loop.
+
+\id{CoreLang} replaces that prototype with three choices that remove those burdens while still supporting Snake and Pong.
+
+\paragraph{Why the Arduino stencil (\id{setup} and \id{loop}).}
+Games never stop: they initialize hardware once and then run forever to read buttons and draw frames.
+Because Lean functions must terminate, a general \id{while} loop forces either a \id{fuel} counter returning \id{Option} or a small-step relation.
+Yet games rarely need unbounded loops inside one frame.
+They run one finite startup routine followed by one finite frame body repeated forever: the Arduino \id{setup}/\id{loop} stencil.
+Baking this stencil into \id{CoreLang.Program} solves three verification problems at once.
+
+First, it gives a \emph{total denotational semantics}.
+Only the top-level program loops forever.
+Inner statements use bounded repetition (\id{rep}) and acyclic calls.
+Evaluation is a total, structurally recursive Lean function with no \id{fuel}, no \id{Option}, and no step relation, so proofs reduce to equational rewriting.
+
+Second, it makes \emph{input sampling independent of compilation}.
+The hardware overwrites \code{0x403} after every instruction.
+If expressions read \code{0x403} directly, \code{key + key} reads two different words separated by the emitted instruction count, so changing one instruction breaks equivalence.
+With the stencil, no expression reads \code{0x403}.
+The frame wrapper reads \code{0x403} once per frame into a RAM cell \id{P.key}, which \id{loop} reads like any variable.
+
+Third, it sets \emph{checkpoints for endless runs}.
+An endless game has no final state, so each frame boundary gives a clean point where RAM and port logs match.
+The cost is modest: in-frame searches carry a static bound (such as 64 random probes plus a 512-cell scan in Snake).
+
+\paragraph{One word type and 10-bit addresses.}
+\id{CoreLang} has one type, $\Word = \BV{16}$ (zero is false, nonzero is true).
+Dropping \id{bool} and \id{unit} removes value tags, typing rules, and preservation proofs.
+Variables are 10-bit addresses, $\Addr = \BV{10}$ (\code{0x000}--\code{0x3FF}), and dynamic \id{load}/\id{store} truncate indices to bits $9..0$ (modulo 1024).
+Every memory access succeeds without traps.
+Better yet, 10-bit addresses enforce \emph{memory-port isolation by type}: no source address can alias ports \code{0x400}--\code{0x403}, and no port or input write can alter RAM.
+Every non-interference lemma becomes a two-line bit-width fact.
+The cost is silent wrapping on bad array indices, so game proofs check their own bounds.
+
+\paragraph{Hardware-aligned primitives, \id{rep}, and acyclic procedures.}
+Output ports (\id{ctl}, \id{mosi}, \id{sck}) are write-only and prepend to the log (newest first) to match inductive execution.
+Literals use 15 bits ($\BV{15}$) to match \id{push}.
+One form \id{op o a b} reuses \id{Isa.AluOp} (unary \id{not} and \id{shr} ignore \id{a}), while \id{shl e} computes $e + e$ while evaluating $e$ once.
+The loop \id{rep n s} evaluates \id{n} once and runs \id{s} $\mathrm{toNat}(\sem{n})$ times.
+This matches \id{Nat.repeat} and lets the compiler hold the counter on the stack rather than in RAM.
+Procedures take no arguments, return nothing, and live in \id{P.procs}.
+Procedure $k$ sees only $0 \dots k - 1$ (calls to $f \ge k$ act as \id{skip}).
+This guarantees termination, lets parameters sit in static RAM without re-entrancy, and enables one-pass depth analysis.
+
+\paragraph{Grammar and semantics.}
+With $\Word = \BV{16}$ and $\Addr = \BV{10}$, the abstract syntax is:
+{\footnotesize\setlength{\jot}{1pt}
+\begin{align*}
+p \in \Port &\Coloneqq \kw{ctl}\mid\kw{mosi}\mid\kw{sck} \\
+o \in \AluOp &\Coloneqq \kw{add}\mid\kw{sub}\mid\kw{and}\mid\kw{or}\mid\kw{not}\mid\kw{shr}\mid\kw{eq}\mid\kw{ltu} \\
+e \in \Expr &\Coloneqq \kw{lit}\;k \mid \kw{var}\;a \mid \kw{load}\;e \mid \kw{op}\;o\;e_1\;e_2 \mid \kw{shl}\;e \quad (k \in \BV{15},\; a \in \Addr) \\
+s \in \Stmt &\Coloneqq \kw{skip} \mid \kw{set}\;a\;e \mid \kw{store}\;e_1\;e_2 \mid \kw{out}\;p\;e \mid \kw{seq}\;s_1\;s_2 \mid \kw{ite}\;e\;s_1\;s_2 \\
+            &\quad\;\mid \kw{rep}\;e\;s \mid \kw{call}\;f \quad (f \in \mathbb{N}) \\
+P \in \Prog &\Coloneqq \langle \id{procs}:\mathrm{List}\;\Stmt,\; \id{setup}:\Stmt,\; \id{key}:\Addr,\; \id{loop}:\Stmt \rangle.
+\end{align*}
+}
+Ports map to $\mathrm{addr}(\kw{ctl}) = \code{0x400}$, $\mathrm{addr}(\kw{mosi}) = \code{0x401}$, and $\mathrm{addr}(\kw{sck}) = \code{0x402}$.
+The inverse $\mathrm{portAt} : \DAddr \to \mathrm{Option}\;\Port$ recognizes those three addresses and returns \id{none} for RAM ($< \code{0x400}$) and \code{0x403}.
+
+A state $\sigma \in \St$ pairs total memory with a newest-first port log:
+$\St \triangleq \{ \id{mem}:\Addr \to \Word,\; \id{out}:\mathrm{List}(\Port \times \Word) \}$,
+with $\mathrm{upd}(m, a, v)(b) \triangleq \kw{if}\; b = a \;\kw{then}\; v \;\kw{else}\; m(b)$.
+Let $\mathrm{trunc}_{10}(w)$ keep bits $9..0$ and $\mathrm{zext}_{16}(k)$ zero-extend $k \in \BV{15}$.
+Evaluation $\sem{e}(m)$ (\id{Expr.eval}) and execution $\sem{s}_\rho(\sigma)$ (\id{Stmt.exec}, for $\rho : \mathrm{List}(\St \to \St)$) are total:
+{\footnotesize\setlength{\jot}{1pt}
+\begin{align*}
+\sem{\kw{lit}\;k}(m) &= \mathrm{zext}_{16}(k) &
+\sem{\kw{var}\;a}(m) &= m(a) \\
+\sem{\kw{load}\;i}(m) &= m(\mathrm{trunc}_{10}(\sem{i}(m))) &
+\sem{\kw{shl}\;e}(m) &= \sem{e}(m) + \sem{e}(m) \\
+\sem{\kw{op}\;o\;a\;b}(m) &= \mathrm{eval}_{\mathrm{alu}}(o, \sem{a}(m), \sem{b}(m)) &
+\sem{\kw{skip}}_\rho(\sigma) &= \sigma \\
+\sem{\kw{seq}\;a\;b}_\rho(\sigma) &= \sem{b}_\rho(\sem{a}_\rho(\sigma)) &
+\sem{\kw{call}\;f}_\rho(\sigma) &= \mathrm{getD}(\rho, f, \mathrm{id})(\sigma)
+\end{align*}
+\vspace{-1.4\baselineskip}
+\begin{align*}
+\sem{\kw{set}\;a\;e}_\rho(\sigma) &= \langle \mathrm{upd}(m, a, \sem{e}(m)),\; \sigma.\id{out} \rangle \qquad (m = \sigma.\id{mem}) \\
+\sem{\kw{store}\;i\;e}_\rho(\sigma) &= \langle \mathrm{upd}(m, \mathrm{trunc}_{10}(\sem{i}(m)), \sem{e}(m)),\; \sigma.\id{out} \rangle \\
+\sem{\kw{out}\;p\;e}_\rho(\sigma) &= \langle m,\; (p, \sem{e}(m)) :: \sigma.\id{out} \rangle \\
+\sem{\kw{ite}\;c\;a\;b}_\rho(\sigma) &= \kw{if}\; \sem{c}(m) \neq 0 \;\kw{then}\; \sem{a}_\rho(\sigma) \;\kw{else}\; \sem{b}_\rho(\sigma) \\
+\sem{\kw{rep}\;n\;b}_\rho(\sigma) &= (\sem{b}_\rho)^{\mathrm{toNat}(\sem{n}(m))}(\sigma).
+\end{align*}
+}
+The environment $\mathrm{env}(P)$ (\id{Program.env}) folds across $P.\id{procs}$:
+$\rho_0 = []$, $\rho_{k+1} = \rho_k \append [\sem{P.\id{procs}[k]}_{\rho_k}]$, and $\mathrm{env}(P) = \rho_{|P.\id{procs}|}$.
+For a frame input stream $\kappa : \mathbb{N} \to \Word$, the state at frame $k$ (\id{Program.state}) is
+{\footnotesize\setlength{\jot}{1pt}
+\begin{align*}
+\sigma_0 &= \sem{P.\id{setup}}_{\mathrm{env}(P)}(\langle \lambda \_.\,0, [] \rangle), \\
+\sigma_{k+1} &= \sem{P.\id{loop}}_{\mathrm{env}(P)}(\langle \mathrm{upd}(\sigma_k.\id{mem}, P.\id{key}, \kappa(k)), \sigma_k.\id{out} \rangle).
+\end{align*}
+}
+\id{CoreLangLemmas.lean} (78 lines, 9 theorems) adds \id{env\_get}, \id{rep\_inv}, and \id{frame\_procs} for game proofs.
+
+% ============================================================================
+\subsection{The Compiler}
+\label{sec:compiler}
+
+The compiler (\id{Compiler.lean}, 68 lines) translates a \id{CoreLang.Program} into an \id{Asm.Program} with a proof that its length fits in 2048 ROM words.
+Five design choices keep code generation and its proof compact.
+
+\paragraph{Design decisions.}
+First, \emph{single-pass stack compilation} emits postfix code with no IR, no register allocator, and no temporary RAM (stack and RAM are disjoint).
+Second, \emph{relative jumps and topological procedures} drop labels and backpatching.
+Jumps carry relative offsets, and compiling \id{P.procs} in order fixes every callee address before its callers compile.
+Third, \emph{strict stack discipline} makes expressions push one word and statements keep the stack, so \id{rep} holds its counter on the stack.
+By the one-word-pop limit (Sect.~2.3), \id{sw} keeps its address so \id{store} appends \id{drop}.
+For the same reason, \id{ret} keeps a result word on top, so procedures end with \code{push 0; ret} and callers append \id{drop}.
+Fourth, \emph{dynamic masking} emits $\mathrm{mask} = [\kw{push}\;\code{0x3FF}, \kw{alu}\;\kw{and}]$ on \id{load} and \id{store} to wrap indices modulo 1024 and isolate ports \code{0x400}--\code{0x403}.
+Fifth, \emph{static depth bounds} (\id{Expr.depth}, \id{Stmt.depth}) let \id{compile} reject programs over 255 stack words or 2048 ROM words.
+Passing \id{compile} guarantees \id{StackOk~255} with zero runtime checks.
+
+\begin{table}[t]
+\centering
+\caption{Compilation ($\mathcal{E}\sem{\cdot}$, $\mathcal{S}_\Gamma\sem{\cdot}$) and added stack depth ($d$, $d_\Gamma$). Here $\Gamma$ maps each earlier procedure $f$ to $(a, d)$, $\mathrm{mask} = [\kw{push}\;\code{0x3FF}, \kw{alu}\;\kw{and}]$, $c_a = \mathcal{S}_\Gamma\sem{a}$, and $c_b = \mathcal{S}_\Gamma\sem{b}$. Offsets and call targets truncate to 12 bits.}
+\label{tab:compile}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Form & Compiled code & Added depth \\
+\midrule
+$\kw{lit}\;k$ & $[\kw{push}\;k]$ & $1$ \\
+$\kw{var}\;a$ & $[\kw{push}\;\mathrm{zext}_{15}(a),\; \kw{lw}]$ & $1$ \\
+$\kw{load}\;i$ & $\mathcal{E}\sem{i} \append \mathrm{mask} \append [\kw{lw}]$ & $\max(d(i), 2)$ \\
+$\kw{op}\;o\;a\;b$ (bin.) & $\mathcal{E}\sem{a} \append \mathcal{E}\sem{b} \append [\kw{alu}\;o]$ & $\max(d(a), d(b) + 1)$ \\
+$\kw{op}\;o\;a\;b$ (un.) & $\mathcal{E}\sem{b} \append [\kw{alu}\;o]$ & $\max(d(b), 1)$ \\
+$\kw{shl}\;e$ & $\mathcal{E}\sem{e} \append [\kw{dup},\; \kw{alu}\;\kw{add}]$ & $\max(d(e), 2)$ \\
+\midrule
+$\kw{skip}$ & $[]$ & $0$ \\
+$\kw{set}\;a\;e$ & $\mathcal{E}\sem{e} \append [\kw{swa}\;\mathrm{zext}_{12}(a)]$ & $d(e)$ \\
+$\kw{store}\;i\;e$ & $\mathcal{E}\sem{i} \append \mathrm{mask} \append \mathcal{E}\sem{e} \append [\kw{sw},\; \kw{drop}]$ & $\max(\max(d(i), 2), d(e) + 1)$ \\
+$\kw{out}\;p\;e$ & $\mathcal{E}\sem{e} \append [\kw{swa}\;\mathrm{addr}(p)]$ & $d(e)$ \\
+$\kw{seq}\;a\;b$ & $c_a \append c_b$ & $\max(d_\Gamma(a), d_\Gamma(b))$ \\
+$\kw{ite}\;c\;a\;b$ & $\mathcal{E}\sem{c} \append [\kw{jz}\;(|c_a|+2)] \append c_a$ & $\max(d(c), \max(d_\Gamma(a), d_\Gamma(b)))$ \\
+  & $\quad \append [\kw{jmp}\;(|c_b|+1)] \append c_b$ & \\
+$\kw{rep}\;n\;b$ & $\mathcal{E}\sem{n} \append [\kw{dup},\; \kw{jz}\;(|c_b|+4),\; \kw{push}\;1,$ & $\max(d(n), \max(2, d_\Gamma(b) + 1))$ \\
+  & $\quad \kw{alu}\;\kw{sub}] \append c_b \append [\kw{jmp}\;(-(|c_b|+4)),\; \kw{drop}]$ & \\
+$\kw{call}\;f$ & $[\kw{call}\;a,\; \kw{drop}]$ if $\Gamma[f]=(a,d)$, else $[]$ & $d$ if $\Gamma[f]=(a,d)$, else $0$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  blk/.style={draw, minimum height=0.74cm, align=center, font=\footnotesize},
+  lbl/.style={font=\scriptsize\ttfamily, black!70}
+]
+  \node[blk, fill=orange!10, minimum width=1.15cm] (j0) {\id{jmp A}};
+  \node[blk, fill=blue!7, minimum width=2.45cm, right=0pt of j0] (pr) {\id{proc 0} $\dots$ \id{m-1}\\{\scriptsize each: \id{push 0; ret}}};
+  \node[blk, fill=green!8, minimum width=1.55cm, right=0pt of pr] (su) {$P.\id{setup}$};
+  \node[blk, fill=purple!9, minimum width=2.45cm, right=0pt of su] (in) {\id{push 0x403; lw}\\\id{swa key}};
+  \node[blk, fill=green!8, minimum width=1.55cm, right=0pt of in] (lp) {$P.\id{loop}$};
+  \node[blk, fill=orange!10, minimum width=1.15cm, right=0pt of lp] (jb) {\id{jmp L}};
+
+  \node[lbl, below=2pt of j0.south west, anchor=north west] {0};
+  \node[lbl, below=2pt of pr.south west, anchor=north west] {1};
+  \node[lbl, below=2pt of su.south west, anchor=north west] {A};
+  \node[lbl, below=2pt of in.south west, anchor=north west] {L = loopAddr};
+  \node[lbl, below=2pt of jb.south west, anchor=north west] {E};
+
+  \draw[-{Stealth[length=1.8mm]}, thick, orange!70!black]
+    (j0.north) -- ++(0,0.20) -| (su.north west);
+  \draw[-{Stealth[length=1.8mm]}, thick, orange!70!black]
+    (jb.north) -- ++(0,0.20) -| (in.north west);
+\end{tikzpicture}
+\caption{ROM layout emitted by \id{Compiler.code}. Address $0$ skips the procedures to \id{setup}. The frame loop starts at $L = \mathrm{loopAddr}(P)$ and repeats forever.}
+\label{fig:rom-layout}
+\end{figure}
+
+\paragraph{How it works.}
+Table~\ref{tab:compile} gives all translation and depth rules, and Fig.~\ref{fig:rom-layout} shows the ROM layout.
+In \kw{rep}, \id{dup} copies the counter before \id{jz} pops it.
+Zero jumps to \id{drop}, while nonzero decrements, runs $c_b$, and jumps back to \id{dup}.
+Each depth rule tracks an exact peak.
+\kw{load} and \kw{shl} peak at 2 during \id{mask} or \id{dup}.
+Binary \kw{op}, \kw{store}, and \kw{rep} add $1$ for one word held beneath a sub-term.
+\id{Compiler.procs} emits $P.\id{procs}$ from address $1$ and records $(a, \max(2, d_\Gamma(p) + 1))$ in $\Gamma$ (return address beneath $p$, \id{push~0} above).
+Address $0$ jumps to \id{setup} at $A = 1 + |c_{\mathrm{procs}}|$, then enters the frame loop at $L = \mathrm{loopAddr}(P)$.
+
+% ============================================================================
+\subsection{Proving the Compiler}
+\label{sec:proof}
+
+The proof (\id{CompilerCorrect.lean}, 612 lines, 47 theorems) verifies code generation against \id{Ports.run} using only Lean's three standard axioms.
+
+\paragraph{What is proven and why.}
+Suppose $P$ compiles to $p$, with $s_0 \triangleq \langle 0, [], \lambda \_.\,0 \rangle$, $L \triangleq \mathrm{ofNat}_{12}(\mathrm{loopAddr}\;P)$, and $\mathit{rom}(\mathit{pc}) \triangleq p.\id{rom}(\mathrm{trunc}_{11}(\mathit{pc}))$.
+Given $x : \mathbb{N} \to \Word$, let $M(j)$ denote $\mathrm{Ports.run}\;\mathit{rom}\;x\;s_0\;j$.
+Let $\mathrm{portWrite}(\mathit{rom}, m)$ yield $[(q, v)]$ when $m.\id{pc}$ decodes to \id{swa} or \id{sw} writing $v$ to a port ($\mathrm{portAt} = \mathrm{some}\;q$), and $[]$ otherwise.
+The log $\mathrm{log}(\mathit{rom}, M, n)$ prepends $\mathrm{portWrite}(\mathit{rom}, M(j))$ for $j < n$, newest first.
+
+\begin{theorem}[\id{Compiler.compile\_correct}]
+\label{thm:cc}
+If $\mathrm{compile}\;P = \mathrm{ok}\;p$, then for every $x : \mathbb{N} \to \Word$ there exists $t : \mathbb{N} \to \mathbb{N}$ such that:
+\begin{enumerate}
+  \item $\forall k,\; t(k) < t(k + 1)$, and $\forall j,\; \mathrm{StackOk}\;255\;\mathit{rom}\;1028\;(M(j))$.
+  \item $\forall j,\; M(j).\id{pc} = L \iff \exists k,\; j = t(k)$.
+  \item For every $k$, with $s = \mathrm{state}(P, \lambda i.\, x(t(i)), k)$,
+  $\mathrm{log}(\mathit{rom}, M, t(k)) = s.\id{out}$ and
+  $\forall a \in \Addr,\; M(t(k)).\id{ram}(\mathrm{zext}_{16}(a)) = s.\id{mem}(a)$.
+\end{enumerate}
+\end{theorem}
+
+Every clause closes a real loophole.
+First, \id{compile P = .ok p} is the sole premise, with no manual stack or well-formedness proof.
+Second, clause~(1) gives \id{StackOk~255} at \emph{every} step $j$, as required by the hardware theorem (Sect.~3.2).
+Third, clause~(2) is a biconditional ($\iff$): without the forward direction, $t$ can skip silent frames and still match on visited ones.
+Thus $t(0), t(1), \dots$ are the exact consecutive visits to the frame loop.
+Fourth, clause~(3) fixes the input word read by frame $i$.
+Step $t(i)$ runs \code{push 0x403}, the world writes $x(t(i))$, and step $t(i) + 1$ (\id{lw}) reads it.
+
+Theorem~\ref{thm:cc} joins \id{Hw.run\_computer} in \id{Main.lean} (48 lines, Sect.~5.1).
+A helper (\id{ram\_eq\_portVal}) equates each output port in ISA RAM with the newest write in \id{log}.
+With the hardware's odd-cycle lemma, this rules out pin glitches on fetch cycles.
+
+\paragraph{How the proof works.}
+Direct induction on machine steps fails because control flow executes variable lengths, shifts $x$, and mixes stack checks with \id{pc} bounds.
+Instead, \id{CompilerCorrect.lean} uses five layers, each hiding one source of complexity.
+
+\emph{1. Proof kernel (\id{At}, \id{Reach}, \id{Spec}, and $\seqc$).}
+First, $\mathrm{At}\;\mathit{rom}\;a\;c\;b$ states that instructions $c$ decode across $[a, b)$, with law \id{At.append}:
+\[
+\mathrm{At}\;\mathit{rom}\;a\;(c \append d)\;b \iff \exists m,\; \mathrm{At}\;\mathit{rom}\;a\;c\;m \;\land\; \mathrm{At}\;\mathit{rom}\;m\;d\;b.
+\]
+Every case slices code with \id{At.append} and gets jump offsets from \id{At.length} ($b = a + |c|$).
+Second, $\mathrm{Reach}\;\mathit{rom}\;\mathit{okPc}\;x\;m\;w\;n\;Q$ asserts that $n$ steps from $(m, w)$ keep both \id{StackOk~255} and a predicate $\mathit{okPc}$ on every intermediate \id{pc}, and end in $Q(M_m(n), \mathrm{log}(\mathit{rom}, M_m, n) \append w)$.
+Setting $\mathit{okPc} \triangleq (\cdot \neq L)$ at the top level proves exact frame visits in the same pass as \id{StackOk}.
+Third, a Hoare specification captures input-independent code:
+\[
+\mathrm{Spec}\;\mathit{rom}\;\mathit{okPc}\;P\;Q \triangleq
+  \exists n,\; \forall x\;m\;w,\; P\;m\;w \to \mathrm{Reach}\;\mathit{rom}\;\mathit{okPc}\;x\;m\;w\;n\;Q.
+\]
+Here $\exists n$ sits \emph{outside} $\forall x$: no compiled expression, statement, or procedure reads \code{0x403}, so $n$ is independent of $x$.
+Sequential composition (\id{Spec.seq}, written $h_1 \seqc h_2$) joins runs via \id{Reach.seq} and hides stream shifting (\id{run\_add}) and log appends (\id{log\_add}).
+
+\emph{2. State relation and instruction rules.}
+Machine states match source states via $\mathrm{Holds}(\mathit{ram}, \mathit{mem}) \triangleq \forall a \in \Addr,\; \mathit{ram}(\mathrm{zext}_{16}(a)) = \mathit{mem}(a)$ and
+\begin{align*}
+\mathrm{Is}\;\mathit{pc}\;\mathit{st}\;s\;m\;w &\triangleq
+  m.\id{pc} = \mathrm{ofNat}_{12}(\mathit{pc}) \land m.\id{stack} = \mathit{st} \\
+  &\quad\;\land \mathrm{Holds}(m.\id{ram}, s.\id{mem}) \land w = s.\id{out}.
+\end{align*}
+Because every $a \in \Addr$ lies below \code{0x400}, all four \id{Holds} lemmas (read, write, port write, input write) and \id{portAt\_low} take 2--4 lines each.
+The bridge \id{Spec.one} lifts one \id{Isa.step} to \id{Ports.step} and absorbs the world's write to \code{0x403} via \id{Holds.input}.
+From \id{Spec.one} follow 14 instruction lemmas (3--6 lines each), \id{mask\_ok} (\code{push\_ok} $\seqc$ \code{alu\_ok}), and jump lemmas \id{fwd} and \id{back}.
+
+\emph{3. Expressions and statements.}
+Structural induction proves \id{expr\_correct}: if $\mathrm{At}\;\mathit{rom}\;\mathit{pc}\;(\mathcal{E}\sem{e})\;b$, $[\mathit{pc}, b)$ satisfies $\mathit{okPc}$, and $|\mathit{st}| + d(e) \le 255$, then
+\[
+\mathrm{Spec}\;\mathit{rom}\;\mathit{okPc}\;
+  (\mathrm{Is}\;\mathit{pc}\;\mathit{st}\;s)\;
+  (\mathrm{Is}\;b\;(\sem{e}(s.\id{mem}) :: \mathit{st})\;s).
+\]
+Each case mirrors compilation: \kw{load~i} chains $\mathrm{ih}_i \seqc \mathrm{mask\_ok} \seqc \mathrm{lw\_ok}$, and unary \kw{op} uses \id{alu1\_ok} to match $\mathrm{eval}_{\mathrm{alu}}$ without compiling $a$.
+
+For statements, \id{stmt\_correct} assumes $\mathrm{Procs}\;\mathit{rom}\;\mathit{okPc}\;\Gamma\;\rho$.
+This asserts $|\Gamma| = |\rho|$ and requires each $\Gamma[f] = \mathrm{some}\;(a, d)$ to run \code{call a} (with $|\mathit{st}| + d \le 255$) as $\mathrm{getD}(\rho, f, \mathrm{id})$ with result $0 :: \mathit{st}$.
+When $|\mathit{st}| + d_\Gamma(c) \le 255$, \id{stmt\_correct} proves
+\[
+\mathrm{Spec}\;\mathit{rom}\;\mathit{okPc}\;
+  (\mathrm{Is}\;\mathit{pc}\;\mathit{st}\;s)\;
+  (\mathrm{Is}\;b\;\mathit{st}\;(\sem{c}_\rho(s))).
+\]
+Straight-line cases mirror compilation, such as $\mathrm{expr\_correct}(i) \seqc \mathrm{mask\_ok} \seqc \mathrm{expr\_correct}(e) \seqc \mathrm{sw\_ok} \seqc \mathrm{drop\_ok}$ for \kw{store}.
+Branching (\kw{ite}) splits on $\sem{c}(s.\id{mem}) = 0$ and uses \id{jz\_zero}/\id{jz\_next} with \id{fwd}.
+The loop \kw{rep~n~c} runs an inner induction on trip count $k = \mathrm{toNat}(v)$ at loop head $\ell$.
+When $k = 0$, $\mathrm{dup\_ok} \seqc \mathrm{jz\_zero} \seqc \mathrm{drop\_ok}$ exits.
+When $k = k' + 1$, \id{repeat\_succ} peels one turn off \id{Nat.repeat}, and
+\[
+\mathrm{dup\_ok} \seqc \mathrm{jz\_next} \seqc \mathrm{push\_ok} \seqc \mathrm{alu\_ok} \seqc \mathrm{ih}_c \seqc \mathrm{jmp\_ok} \seqc \mathrm{ih}_{k'}
+\]
+decrements $v$, runs $c$ above $v - 1$ (preserved by $\mathrm{ih}_c$), jumps back via \id{back}, and applies the inner induction hypothesis.
+For \kw{call~f}, $\Gamma[f] = \mathrm{none}$ implies $f \ge |\rho|$ and matches \id{id} via \id{Spec.zero}.
+Otherwise \id{Procs} runs \id{call} and \id{drop\_ok} pops the zero.
+
+\emph{4. Procedures without circularity.}
+The lemma \id{Procs.snoc} appends one procedure $p$ at $[a, b)$ to $(\Gamma, \rho)$.
+Because $p$ was compiled against the \emph{earlier} table $\Gamma$ and runs against the \emph{earlier} environment $\rho$, \id{stmt\_correct} applies directly using the existing \id{Procs} hypothesis.
+A call to $p$ becomes one four-step chain:
+$\mathrm{call\_ok} \seqc \mathrm{stmt\_correct}(p) \seqc \mathrm{push\_ok} \seqc \mathrm{ret\_ok}$.
+Inducting over $P.\id{procs}$ from $[]$ (\id{procs\_correct}) matches \id{Program.env}.
+
+\emph{5. Infinite frames.}
+\id{compile~P = .ok~p} gives the depth and ROM bounds, and \id{At.program} (via \id{decode\_rom}) places $\mathrm{code}\;P$ at $0$.
+Since all code addresses lie below $2048 < 4096$, $\mathrm{ofNat}_{12}$ is injective on them, so every code address $k \neq \mathrm{loopAddr}\;P$ satisfies $\mathit{okPc} \triangleq (\cdot \neq L)$.
+Startup chains \id{jmp\_ok} with \id{stmt\_correct} on \id{P.setup} to reach $L$ with $\mathrm{state}(P, \_, 0)$.
+Only \code{push 0x403; lw} reads $x(T)$ and lies outside \id{Spec}.
+A 20-line lemma \id{input\_ok} steps those two instructions directly, verifies \id{StackOk} and $L + 1 \neq L$, and leaves $[x(T)]$.
+From $L + 2$, \id{Spec} resumes via $\mathrm{set\_ok} \seqc \mathrm{stmt\_correct}(P.\id{loop}) \seqc \mathrm{jmp\_ok}$ to return to $L$ at $T' = T + 2 + n > T$.
+The helper \id{frames} iterates this step via \id{Nat.repeat} and \id{Classical.choose} (the sole use of \id{Classical.choice}) to build $t : \mathbb{N} \to \mathbb{N}$.
+Finally, \id{exists\_interval} places any $j$ in $[0, t(0))$ or $[t(k), t(k + 1))$ to yield Theorem~\ref{thm:cc}.
+
+% ============================================================================
+\subsection{The Source Language}
+\label{sec:source}
+
+Writing games in \id{CoreLang} is tedious because variables are RAM addresses and procedures take no parameters.
+A thin surface language (\id{Lang.lean}, 155 lines, and \id{LangParser.lean}, 139 lines) lowers into \id{CoreLang}.
+It adds constants, arrays, locals, \id{if}/\id{else}, \id{for} loops, shifts, comparisons, constant multiplication, and functions with \id{return} (Fig.~3).
+\id{Lang.lower} defines \id{Lang} with no separate semantics or proof, so scoping, folding, and RAM allocation stay outside the compiler proof.
+
+Two rules make static lowering sound without a call stack.
+First, functions see only earlier functions, so calls stay acyclic and each parameter, local, and return slot gets a fixed RAM cell.
+Second, \emph{calls are statements, not expressions}: \code{x = f(a)} lowers to \code{call f(a)} then \code{x = f}, where \code{f} names the return slot.
+Nested calls in arguments (like \code{g(g(1))}) are rejected, so one call never overwrites another active call's parameters.
+\id{CoreLangPrint} (33 lines) prints any lowered program.
+Our test harness checks frame agreement against the machine on Snake, Pong, and the display library.
+
+\end{document}
