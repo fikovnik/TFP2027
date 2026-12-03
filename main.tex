@@ -13,6 +13,7 @@
 \usepackage{stmaryrd}
 \usepackage{listings}
 \usepackage{paralist}
+\usepackage{wrapfig}
 
 % Code listings: Lean, the source language Lang, the core language, and the assembly.
 \definecolor{lstkw}{HTML}{0033B3}
@@ -234,11 +235,20 @@ software.
 % ---------------------------------------------------------------------------------------------
 \subsection{Physical Hardware}\label{sec:fpga}
 
+\begin{wrapfigure}[15]{r}{0.4\textwidth}
+\vspace{-\intextsep}
+\centering
+\includegraphics[width=0.4\textwidth]{figures/board.pdf}
+\caption{The FPGA and development board.}
+\label{fig:board}
+\end{wrapfigure}
 A field-programmable gate array (FPGA)~\cite{kuon2008fpga} is a chip
 whose circuit that can be reconfigurable after it has been
-manufactured. It consists of a grid of interconnected logical cells
-(LC) that can be programmed using a hardware description language
-(HDL). Our chip, the Lattice iCE40HX1K,\footnote{iCE40 LP/HX Family
+manufactured. Its configuration, called a \emph{bitstream}, is stored
+in an external SPI flash memory, and the chip loads it each time it is
+powered on. The chip consists of a grid of interconnected logical
+cells (LC) that can be programmed using a hardware description
+language. Our chip, the Lattice iCE40HX1K,\footnote{iCE40 LP/HX Family
 Data Sheet, FPGA-DS-02029-4.3,
 \url{https://www.latticesemi.com/view_document?document_id=49312}.} is
 one of the smallest with only 1280 LCs. It sits on an Olimex
@@ -246,9 +256,10 @@ iCE40HX1K-EVB development
 board,\footnote{\url{https://www.olimex.com/Products/FPGA/iCE40/iCE40HX1K-EVB/}.}
 to which we add four buttons, next to the two that it has, and a
 $320\times240$ color display with an ILI9341 controller on a serial
-(SPI) interface. Together the hardware components cost less than
-40\,USD. The interesting part of Olimex is that the board hardware as
-well as the tools from Verilog to the bitstream are open source.
+(SPI) interface (Fig.~\ref{fig:board}). Together the hardware
+components cost less than 40\,USD. The interesting part of Olimex is
+that the board hardware as well as the tools from Verilog to the
+bitstream are open source.
 
 % ---------------------------------------------------------------------------------------------
 \subsection{Constraints}\label{sec:constraints}
