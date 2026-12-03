@@ -1,0 +1,142 @@
+const COLS = 20
+const ROWS = 15
+const SHIFT = 4
+const CELL = 1 << SHIFT
+const SPEED = 15
+const PAUSE = 10
+const START = (ROWS >> 1 << 5) + 1
+
+const UP = 0
+const RIGHT = 1
+const DOWN = 2
+const LEFT = 3
+
+const BLACK = 0
+const GREEN = 0x07E0
+const RED = 0xF800
+
+// A cell of the grid is 32 * row + column. A word of the grid is 0 for a free cell, or a mark.
+// The snake leaves each body cell in the direction d of the mark d + 1.
+const WALL = 5
+const FOOD = 6
+const HEAD = 7
+
+var grid[512]
+var head
+var tail
+var dir
+var turn
+var tick
+var won
+var random
+
+fun paint(c, k):
+  var x = (c & 31) << SHIFT
+  var y = (c >> 5) << SHIFT
+  set_color(k)
+  draw_rect(x, y, x + CELL - 1, y + CELL - 1)
+
+// next(c, d) is the cell next to c in the direction d. A step over an edge of the field goes to
+// a wall: & 511 takes a step up from row 0 to row 15.
+fun next(c, d):
+  var n = c + 1
+  if d == UP: n = c - 32
+  if d == DOWN: n = c + 32
+  if d == LEFT: n = c - 1
+  return n & 511
+
+// step_random() moves the shift register random one step. The taps are 0xB400, thus the words
+// go through all 65535 values that are not 0. The language has no xor: a xor b is
+// (a | b) - (a & b).
+fun step_random():
+  var s = random >> 1
+  var t = 0
+  if random & 1 != 0: t = 0xB400
+  random = (s | t) - (s & t)
+
+// free_cell() gives a free cell. It draws a new random cell until the cell is free, at most 64
+// times. A draw is 9 steps of the shift register, thus the 9 bits of the cell are all new. One
+// step only moves the bits one place to the right: after the wall cell 500 (column 20, row 15),
+// the next cell is 250 or 506. On the board, 212 of the 512 cells are walls, thus 64 draws almost
+// always find a free cell. If not, the result is the first free cell after the last draw. Thus if
+// a free cell exists, the result is free.
+fun free_cell():
+  var c = random & 511
+  for i < 64:
+    if grid[c] != 0:
+      for j < 9: step_random()
+      c = random & 511
+  if grid[c] != 0:
+    for i < 512:
+      if grid[c] != 0: c = (c + 1) & 511
+  return c
+
+// place_food() puts the food on a free cell. If no cell is free, the snake fills the field: the
+// game is won, the screen becomes green, and won stops the moves.
+fun place_food():
+  var f = free_cell()
+  if grid[f] == 0:
+    grid[f] = FOOD
+    paint(f, RED)
+  else:
+    won = 1
+    set_color(GREEN)
+    clear_screen()
+
+fun start():
+  for i < 512:
+    grid[i] = 0
+    if i & 31 >= COLS || i >> 5 >= ROWS: grid[i] = WALL
+  set_color(BLACK)
+  clear_screen()
+  for i < 3:
+    grid[START + i] = RIGHT + 1
+    paint(START + i, GREEN)
+  grid[START + 2] = HEAD
+  tail = START
+  head = START + 2
+  turn = RIGHT
+  dir = RIGHT
+  tick = SPEED
+  place_food()
+
+// move() moves the head into a free cell, into the cell that the tail leaves, or into the food,
+// else the game starts again. If the head does not eat, the tail steps first. Thus the tail cell
+// is free before the head moves, and the head does not write over the mark of the tail.
+fun move():
+  dir = turn
+  var n = next(head, dir)
+  var c = grid[n]
+  if c != FOOD:
+    var d = grid[tail] - 1
+    grid[tail] = 0
+    paint(tail, BLACK)
+    tail = next(tail, d)
+    c = grid[n]
+  if c == 0 || c == FOOD:
+    grid[head] = dir + 1
+    head = n
+    grid[n] = HEAD
+    paint(n, GREEN)
+    if c == FOOD: place_food()
+  else: start()
+
+fun setup():
+  init()
+  random = 0xACE1
+  start()
+
+// A button turns the snake, but not back into its neck. UP is bit 2 of key, RIGHT bit 3, DOWN
+// bit 4, and LEFT bit 5. The shift register moves in each frame, thus the food depends on the
+// time of each push.
+fun loop(key):
+  if key & 4 != 0 && dir != DOWN: turn = UP
+  if key & 8 != 0 && dir != LEFT: turn = RIGHT
+  if key & 16 != 0 && dir != UP: turn = DOWN
+  if key & 32 != 0 && dir != RIGHT: turn = LEFT
+  step_random()
+  tick = tick - 1
+  if tick == 0:
+    tick = SPEED
+    if won == 0: move()
+  wait(PAUSE)
