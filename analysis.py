@@ -32,8 +32,8 @@ of `test/HwTest.lean` go to Gates.
 A group is the sum of the numbers over its layers. `Hardware` is the instruction set, the machine
 model, the circuits, and the Verilog tools. `Software` is the assembler, the core language, the
 compiler, the end-to-end theorem, and the front end. The two groups together are the rows of the
-stack figure. `Stack` is each layer that is not a game: the two groups, the board program, and
-the test harness. `Games` is the two games, their rules, their proofs, the
+stack figure. `Stack` is each layer that is not a game: the two groups and the test harness. Its
+Impl number is the sum of the code column of the stack figure. `Games` is the two games, their rules, their proofs, the
 library, and the lemmas about the core language that the two game proofs share. The groups `Fig...`
 are the rows of the stack figure (figures/stack.drawio.svg) that have more than one layer.
 
@@ -66,8 +66,9 @@ from pathlib import Path
 ROOT = None  # the directory `lean-solution`, set in `main`
 
 # The files that the script does not count. The paper does not describe the check of the
-# parametricity rule.
-EXCLUDED = {"test/ParametricityTest.lean"}
+# parametricity rule. The board program is a test program and is in no row of the stack figure.
+# `bench_part` keeps its part of `test/Bench.lean` out of the other layers.
+EXCLUDED = {"test/ParametricityTest.lean", "app/Demo.lean", "test/DemoTest.lean"}
 
 # (key, name, files with Impl and Proof, files with Test only)
 LAYERS = [
@@ -85,7 +86,6 @@ LAYERS = [
       "tools/Verilog/Machine.lean", "tools/Verilog/Board.lean"],
      ["test/Bench.lean#bench"]),
     ("Asm", "Assembler", ["src/Sw/Asm.lean"], ["test/AsmTest.lean"]),
-    ("Demo", "Board program", ["app/Demo.lean"], ["test/DemoTest.lean", "test/Bench.lean#demo"]),
     ("CoreLang", "Core language", ["src/Sw/CoreLang.lean", "src/Sw/CoreLangPrint.lean"], []),
     ("CoreLemmas", "Core language lemmas", ["src/Sw/CoreLangLemmas.lean"], []),
     ("Compiler", "Compiler", ["src/Sw/Compiler.lean", "src/Sw/CompilerCorrect.lean"],
@@ -109,8 +109,7 @@ LAYERS = [
 HARDWARE = ["Circuit", "Gates", "Bus", "Adder", "Alu", "Isa", "Cycle", "Cpu", "Computer",
             "Verilog", "Emit"]
 
-# The software side without the games. Demo and Harness are test support, thus they are in
-# neither group.
+# The software side without the games. Harness is test support, thus it is in neither group.
 SOFTWARE = ["Asm", "CoreLang", "Compiler", "Main", "FrontEnd"]
 
 # (key, keys of its layers, text of its comment line); None means all layers
@@ -122,7 +121,7 @@ GAMES = GAME + ["CoreLemmas", "Pong", "PongSpec", "PongCorrect"]
 # Stack: the hardware and the software without the games.
 STACK = [key for key, *_ in LAYERS if key not in GAMES]
 GROUPS += [("Stack", STACK, ", ".join(STACK)), ("Games", GAMES, ", ".join(GAMES))]
-# The rows of the stack figure with more than one layer. Demo and Harness are in no row.
+# The rows of the stack figure with more than one layer. Harness is in no row.
 GROUPS += [(f"Fig{key}", keys, ", ".join(keys)) for key, keys in [
     ("Game", GAME),
     ("Compiler", ["Compiler", "Asm", "Main"]),
@@ -231,7 +230,8 @@ def hw_part(text):
 
 
 def bench_part(text):
-    """Bench.lean: the namespaces Demo and Snake go to their layers, the rest to Verilog tools."""
+    """Bench.lean: the namespace Snake goes to its layer, the rest to Verilog tools. No layer
+    counts the namespace Demo."""
     result, cur = {}, "bench"
     for no, line in enumerate(text.splitlines(), 1):
         if line.startswith("namespace Demo"):
