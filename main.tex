@@ -288,8 +288,8 @@ instructions.
 Code size matters because the block RAMs are all the memory of our
 computer. In the 4,096 words, we need to fit both program and data. In
 a small experiment, compiling a part of the game directly to Hack
-instructions gave code $2.1\times$ larger than ours, and compiling it through
-the book's virtual stack machine gave code $9.8\times$ larger. At these
+instructions gave code ${\HackCodeRatio}\times$ larger than ours, and compiling it through
+the book's virtual stack machine gave code ${\HackVmCodeRatio}\times$ larger. At these
 ratios, the game could easily exceed the memory. Schr\"oder's
 Hack~\cite{schroeder-nand2tetris-fpga} that targets the same FPGA
 avoids this limit. It keeps only a boot loader in a block RAM and runs
@@ -340,8 +340,8 @@ that writes it. This makes the circuit and its proof simple. It also
 halves the speed. Against Hack it costs little. The stack code is
 short and Hack has the same delay in its instruction set. A load takes
 two instructions: one for the address and one for the read. One frame
-of the Snake experiment takes 158 clock cycles on our machine, 149
-with the direct compiler to Hack, and 656 through the virtual machine.
+of the Snake experiment takes \HackFrameCyclesStack clock cycles on our machine, \HackFrameCycles
+with the direct compiler to Hack, and \HackVmFrameCycles through the virtual machine.
 
 % ---------------------------------------------------------------------------------------------
 \subsection{The Instruction Set}\label{sec:isa}
@@ -568,9 +568,9 @@ ISA decoding function and a small table of control codes per
 instruction. For each of the four control codes, two selector trees
 inspect bits 15--12 (kind) and 3--0 (operation) and evaluate
 constant leaves from the ISA decoder. Thus the instruction encoding
-lives in one place. They hold 1,020 of the \GatesComputer NAND
+lives in one place. They hold \GatesDecoder of the \GatesComputer NAND
 gates, yet synthesis strips gates with constant inputs and shrinks the
-decoder to 22 logic cells.
+decoder to \FpgaDecoderCells logic cells.
 Appendix~\ref{app:board} (Fig.~\ref{fig:routed}) shows the whole
 design as placed and routed on the chip.
 
@@ -1204,8 +1204,8 @@ divides the 100\,MHz clock to 25\,MHz (12.5 MIPS, well within nextpnr's
 % and holds it low for 41\,$\mu$s at power-on while block RAMs stabilize.
 Because the Verilog printer, \lean{machine}, and \lean{board} are not
 proved, Lean generates self-checking Verilog test benches from its
-verified models. For the ALU, it evaluates 400 vectors via
-\lean{Circuit.eval}. For \lean{machine}, it steps a 46-instruction
+verified models. For the ALU, it evaluates \BenchAluVectors vectors via
+\lean{Circuit.eval}. For \lean{machine}, it steps a \BenchProgWords-instruction
 program through \lean{Computer.tick} and records the registers and
 port words at every clock edge covering all 13 opcodes. For
 \lean{board}, it simulates a display test and Snake with timed button
