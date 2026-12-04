@@ -443,9 +443,11 @@ We then prove that the circuit implements the instruction set.
 The processor is a digital circuit.
 We want one definition for each circuit so that the circuit that we prove
 is the circuit that we print as Verilog and run on the board.
-For that, we represent a circuit as data: a free monad over cells.
-%
-\begin{lstlisting}[language=Lean]
+For that, we represent a circuit as data: a free monad over cells
+(Fig.~\ref{fig:circuit}).
+
+\begin{figure}[t]
+\begin{lstlisting}[language=Lean,aboveskip=0pt,belowskip=2pt]
 inductive Cell (V : Type) where
   | const (b : Bool)
   | nand (a b : V)
@@ -456,6 +458,9 @@ def eval : Circuit Bool α → α
   | ret a => a
   | cell c rest => eval (rest c.eval)
 \end{lstlisting}
+\caption{Circuit representation in Lean~4: primitive cells, the \lean{Circuit} monad, and \lean{eval}.}
+\label{fig:circuit}
+\end{figure}
 
 A circuit is either a result or a cell followed by the rest of the
 circuit, given as a function of the cell's output wire. Monadic
