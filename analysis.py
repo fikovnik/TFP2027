@@ -6,6 +6,7 @@ Usage: python3 -I analysis.py <path of the lean-snake repository>
 The script reads `lean-solution/{src,app,tools,test}` in the repository and writes the LaTeX
 text to stdout. If a `.lean` file is in no layer, or if `lean-solution` does not exist, the
 script prints a message to stderr and exits with status 1. It prints nothing to stdout then.
+The script does not count the files in `EXCLUDED`.
 
 A code line is a line that is not blank and is not in a comment (`--` line comment, `/- -/`
 block comment, `/-- -/` doc comment, `/-! -/` module comment).
@@ -63,6 +64,10 @@ import sys
 from pathlib import Path
 
 ROOT = None  # the directory `lean-solution`, set in `main`
+
+# The files that the script does not count. The paper does not describe the check of the
+# parametricity rule.
+EXCLUDED = {"test/ParametricityTest.lean"}
 
 # (key, name, files with Impl and Proof, files with Test only)
 LAYERS = [
@@ -380,7 +385,7 @@ def main():
     if not ROOT.is_dir():
         sys.exit(f"analysis.py: {ROOT} does not exist")
     layers = {}
-    seen = set()
+    seen = set(EXCLUDED)
     for key, name, files, tests in LAYERS:
         row = [0, 0, 0, 0]
         for f in files + tests:
