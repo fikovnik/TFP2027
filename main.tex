@@ -1,6 +1,7 @@
 % TFP 2027 project paper, Springer LNCS style (up to 20 pages). Build: make.
 \documentclass[runningheads]{llncs}
 \usepackage[T1]{fontenc}
+\usepackage{microtype}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{xcolor}
@@ -56,11 +57,13 @@
     {∧}{{$\wedge$}}1 {∈}{{$\in$}}1 {·}{{$\cdot$}}1 {×}{{$\times$}}1 {α}{{$\alpha$}}1
     {↔}{{$\leftrightarrow$}}1}
 
-% The numbers of lean-snake: code lines, gates, and synthesis results. `make sloc` writes sloc.tex.
-\input{sloc}
+% The numbers of lean-snake: code lines, gates, and synthesis results. `make analysis` writes analysis.tex.
+\input{analysis}
 
 % Identifiers in \texttt do not hyphenate. More stretch avoids lines that go into the margin.
 \setlength{\emergencystretch}{2em}
+\setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\floatsep}{10pt plus 2pt minus 2pt}
 
 \newcommand{\lean}[1]{\textup{\texttt{#1}}}
 \newcommand{\kw}[1]{\textup{\texttt{#1}}}
@@ -102,7 +105,7 @@ implements its instruction set. While the software is still a work in
 progress, we already combine that result with a proof of compiler
 correctness for a small imperative language to obtain an end-to-end
 theorem. The circuits are implemented as functional programs in Lean
-that can be both simulated and compiled to Verilog.
+that can be both simulated and printed as Verilog.
 \end{abstract}
 
 % ---------------------------------------------------------------------------------------------
@@ -151,7 +154,7 @@ outputs as the program.
 We have built the stack in Lean~4. A circuit is an ordinary Lean value.
 It is a functional program that builds a netlist of NAND gates. We use
 the same circuit definition to prove properties, simulate the circuit,
-count its gates, and generate Verilog for the FPGA. The proofs stop at
+count its gates, and print it as Verilog for the FPGA. The proofs stop at
 a cycle-level model of the gates, the registers, and the memories.
 Verilog and the synthesis tools are trusted.
 
@@ -181,7 +184,7 @@ lines of definitions and \SlocSoftwareProof lines of proofs.
 
 \begin{figure}[tbp]
 \centering
-\includegraphics[width=0.92\textwidth]{figures/prototype.jpg}
+\includegraphics[width=0.72\textwidth]{figures/prototype.jpg}
 \caption{Snake running on the FPGA prototype.}
 \label{fig:prototype}
 \end{figure}
@@ -196,12 +199,12 @@ implementation. So is the game. Its implementation and specification
 are simple, while its proof is more involved. The current version has
 has been written the help of a large language model. This paper
 focuses on three points:
-\begin{enumerate}
+\begin{compactenum}
 \item \emph{A computer built from NAND gates and deployed on an FPGA.}
   Every circuit, from a single gate to the 16-bit stack processor, is a
   Lean value. It is a free monad over NAND cells, polymorphic in the type
   of its wires. We use the same definition to simulate the circuit,
-  count its gates, and generate Verilog for the iCE40 board.
+  count its gates, and print it as Verilog for the iCE40 board.
 \item \emph{One theorem from a core program to the gates.} The proofs
   start at single NAND gates. The processor is proved to implement its
   instruction set. The compiler is proved correct against the
@@ -213,7 +216,7 @@ focuses on three points:
 \item \emph{A game of Snake that is fun to play.} It is written in the
   source language and runs on the board, so it exercises every layer
   of the stack.
-\end{enumerate}
+\end{compactenum}
 
 \paragraph{What this project is not.}
 It is not a course. The proofs use standard verification techniques, and
@@ -384,7 +387,7 @@ The instruction set is the contract between the hardware and the compiler: we pr
 hardware implements it, and that the compiler is correct against it. Each instruction is thus a
 case in both proofs and a part of the circuit, so we want few instructions that are simple to
 decode and to execute. Four decisions serve this aim.
-\begin{enumerate}
+\begin{compactenum}
 \item \emph{Simple decoding.} An instruction is one 16-bit word. The
   most significant bit marks a \lean{push}, which leaves 15 bits for
   its constant. For the rest, the four most significant bits select
@@ -406,7 +409,7 @@ decode and to execute. Four decisions serve this aim.
   instruction may make the stack more than one word shorter. This is
   why \lean{sw} keeps its address on the stack, at the cost of a
   \lean{drop} after a store to a computed address.
-\end{enumerate}
+\end{compactenum}
 
 Table~\ref{tab:isa} lists the 13 instructions. The first five carry an
 operand in the word. The jumps \lean{jmp} and \lean{jz} add an offset
@@ -449,7 +452,7 @@ We then prove that the circuit implements the instruction set, and finish with t
 
 The processor is a digital circuit.
 We want one definition for each circuit so that the circuit that we prove
-is the circuit that also compiles to Verilog and run on the board.
+is the circuit that we print as Verilog and run on the board.
 For that, we represent a circuit as data: a free monad over cells.
 %
 \begin{lstlisting}[language=Lean]
@@ -521,9 +524,9 @@ Four combinational layers sit above single gates:
 % ---------------------------------------------------------------------------------------------
 \subsection{The Architecture}\label{sec:machine}
 
-\begin{figure}[tbp]
+\begin{figure}[t!]
 \centering
-\includegraphics[width=\textwidth]{figures/datapath-v3.pdf}
+\includegraphics[width=0.92\textwidth]{figures/datapath-v3.pdf}
 \caption{Overview of the computer (top) and the two-cycle execution of
 an \lean{add} instruction (bottom). Solid green blocks are proved
 combinational NAND circuits. Dashed yellow blocks are trusted
@@ -863,7 +866,7 @@ feature adds proof work. We therefore take a few shortcuts. So far they
 have not hindered the games we have developed, but this is work in
 progress.
 %
-\begin{itemize}[$-$]
+\begin{compactitem}[$-$]
 \item \emph{Frame loop.} There are no general loops. A program has the
 shape of an Arduino sketch: \lean{setup} runs once, and then
 \lean{loop} runs once per frame, forever. Inside a frame, the only
@@ -895,7 +898,7 @@ all procedures $0$ to $N - 1$; any other call acts as \lean{skip}.
 Calls thus terminate, and the compiler bounds the stack depth in one
 pass. No procedure is active twice, so the front end keeps each
 parameter, local, and result in a fixed RAM cell.
-\end{itemize}
+\end{compactitem}
 
 The remaining forms mirror the hardware directly: 15-bit literals match
 \lean{push}, the operators are the ALU operations (plus \lean{<{}<~1} as
@@ -1068,15 +1071,17 @@ proof.
 Unlike the hardware proofs, which were manageable, the compiler proof
 is harder: it takes \SlocCompilerProof lines (\SlocCompilerThms
 theorems) to verify compiled code against the ISA with ports.
-% 612 / 68 = 9. If sloc.tex changes, calculate the ratio again.
 The compiler itself has only \SlocCompilerImpl lines, so the proof is
-nine times its size. The current proof was written with the help of an
+\CompilerProofRatio times its size. The current proof was written with the help of an
 LLM while we continue to iterate on the language and compiler design.
-It does not induct on machine steps directly. Instead, it proves a
-Hoare-style total-correctness triple for each piece of compiled code
-by structural induction on expressions, statements, and the procedure
-list, and then chains the triples of \lean{setup} and of each frame to
-obtain the frame times $t$.
+It does not induct on machine steps directly. Instead, by structural
+induction on expressions, statements, and the procedure list, it proves
+a Hoare-style triple for each piece of compiled code: the code reaches
+its postcondition in some number of instructions, and every step on the
+way satisfies the stack condition and avoids~$L$. The instruction counts
+of \lean{setup} and of each successive frame sum to the frame times $t$,
+and the per-step part of the triples gives stack safety and the frames
+clause.
 
 % ---------------------------------------------------------------------------------------------
 \section{The Computing System}\label{sec:stack}
@@ -1089,11 +1094,11 @@ theorems checked by the Lean kernel, dashed arrows are trusted steps
 (tested where noted), and the bracket on the right marks the scope of
 the end-to-end theorem, from the core language to the NAND-gate circuit.
 
-\begin{figure}[tbp]
+\begin{figure}[t!]
 \centering
-\includegraphics[width=0.62\textwidth]{figures/stack.pdf}
-\caption{The computing system from the source language to the FPGA.
-Columns count lines of Lean in definitions, proofs, and tests.}
+\includegraphics[width=0.70\textwidth]{figures/stack.pdf}
+\caption{The computing system from source language to FPGA (Lean lines
+in definitions, proofs, and tests).}
 \label{fig:stack}
 \end{figure}
 
@@ -1138,146 +1143,135 @@ the stack condition (no underflow and depth at most 255).
 \end{compactenum}
 \end{theorem}
 
-Compiler acceptance is the theorem's sole premise and is discharged by
-computation for any concrete program. All physical inputs remain
-arbitrary: the buttons at every clock edge and the undefined power-on
-block RAM latches. Clause~1 rules out output-pin glitches on
-intermediate fetch edges ($\lfloor (2j + 1) / 2 \rfloor = j$);
-Clauses~2 and~3 establish both progress and frame-by-frame agreement
-between the NAND circuit and the core semantics (sampling buttons at
-execute edge $2t(i) + 1$ of frame $i$'s first instruction); and
-Clause~4 turns the hardware theorem's stack-safety premise into a
-conclusion.
+Compiler acceptance is the sole premise, discharged by computation for
+concrete programs, while button inputs at every clock edge and power-on
+block RAM latches remain arbitrary. Clause~1 rules out output-pin
+glitches on fetch edges ($\lfloor (2j + 1) / 2 \rfloor = j$);
+Clauses~2 and~3 establish progress and frame-by-frame agreement
+(sampling buttons at execute edge $2t(i) + 1$ of frame $i$'s first
+instruction); and Clause~4 turns the hardware theorem's stack-safety
+premise into a conclusion.
 
-Because both halves meet at the ISA, the proof takes only
-\SlocMainProof lines in Lean (Appendix~\ref{app:compiler},
-Listing~\ref{lst:e2e}). Theorem~\ref{thm:cc} supplies $t$, agreement,
-and universal stack safety on the ISA run for $x'(i) = x(2i + 1)$.
-Stack safety discharges Theorem~\ref{thm:hw} at every step, equating
-$M(j)$ with that ISA run regardless of the power-on latches (which
-$\mathrm{abs}$ ignores and the first fetch edge overwrites). Finally,
-Theorem~\ref{thm:hw-odd} and a short ISA lemma equating each output
-port with its newest entry in $\mathrm{log}$ yield Clause~1 at every
-clock edge.
+Because both halves meet at the ISA, the proof takes \SlocMainProof
+lines in Lean (Appendix~\ref{app:compiler}, Listing~\ref{lst:e2e}).
+Theorem~\ref{thm:cc} supplies $t$, agreement, and stack safety on the
+ISA run for $x'(i) = x(2i + 1)$; stack safety discharges
+Theorem~\ref{thm:hw} at every step, equating $M(j)$ with that run
+regardless of power-on latches (ignored by $\mathrm{abs}$ and
+overwritten on the first fetch). Theorem~\ref{thm:hw-odd} and an ISA
+lemma equating each output port with its newest entry in $\mathrm{log}$
+give Clause~1.
 
 % ---------------------------------------------------------------------------------------------
 \subsection{From Lean to the Board}\label{sec:board}
 
-Once Lean checks the proofs, a Lean emitter prints the verified circuit
-as structural Verilog (one line per NAND cell) alongside each game's
-ROM image as hex words (bottom of Fig.~\ref{fig:stack}). A proved
-wrapper packs the circuit into flat input and output buses matching the
-bit offsets of two small hand-written Verilog modules: \lean{machine}
-(registers and block RAMs) and \lean{board} (clock divider, startup
-delay, and buttons). Because changing the game changes only the ROM
-words, we run Yosys synthesis and nextpnr
-place-and-route~\cite{shah2019yosys} once on the computer, and splice
-any game's ROM image into the routed design in under a second with
-\lean{icebram} before packing and flashing the bitstream.
+Once Lean checks the proofs, the Verilog printer emits the verified
+circuit as structural Verilog (one line per NAND cell) and each game's
+ROM words as hex (Fig.~\ref{fig:stack}). A proved wrapper packs the circuit into
+flat buses matching two small hand-written Verilog modules:
+\lean{machine} (\VerilogMachineLines lines of Verilog defining registers and
+block RAMs) and \lean{board} (\VerilogBoardLines lines for clock divider,
+startup delay, and buttons). Because games differ only in ROM, we run
+Yosys (logic synthesis to iCE40 primitives) and
+nextpnr~\cite{shah2019yosys} (placement and routing) once on the
+computer (about {\FpgaSynthSec}\,s)\footnote{Measured on an Apple
+M3 with 24\,GB RAM: {\FpgaYosysSec}\,s in Yosys and {\FpgaNextpnrSec}\,s
+in nextpnr.}, and splice each game's ROM into the routed design with
+\lean{icebram} before packing and flashing (under a second).
 
-The routed computer occupies \FpgaCells of the 1,280 logic cells
-(\FpgaLuts LUTs, \FpgaFlipFlops flip-flops), \FpgaRams of the 16 block
-RAMs (8 ROM, 4 RAM, 1 stack), and \FpgaPins pins
-(Appendix~\ref{app:board}). The board divides the 100\,MHz oscillator
-to 25\,MHz (12.5 million instructions per second), well within
-nextpnr's \FpgaMHz\,MHz static timing bound, and holds the clock low
-for 41\,$\mu$s after power-on while the block RAMs stabilize. Icarus
-Verilog test benches check the printed circuit and hand-written modules
-against Lean simulation traces for the ALU, the cycle model, and
-Snake's display output.
+The routed design uses \FpgaCells of 1,280 logic cells (\FpgaLuts LUTs,
+\FpgaFlipFlops flip-flops), \FpgaRams of 16 block RAMs (8 ROM, 4 RAM,
+1 stack), and \FpgaPins pins (Appendix~\ref{app:board}). The board
+divides the 100\,MHz clock to 25\,MHz (12.5 MIPS, well within nextpnr's
+{\FpgaMHz}\,MHz bound).
+% Power-on delay (commented out as an implementation detail; keep for potential reuse):
+% On iCE40 FPGAs, the embedded block RAMs (SB_RAM40_4K) do not return valid
+% read data for a few microseconds immediately after bitstream configuration
+% finishes: fetching instruction 0 too early can read 0 (nop) instead of the
+% first ROM word. Rather than adding a reset input to the verified computer
+% circuit (which would ripple through all hardware proofs), the board module
+% uses a 13-bit counter on the 100 MHz oscillator and holds clk low until
+% bit 12 goes high (2^12 = 4,096 cycles x 10 ns = 40.96 us, approx. 41 us):
+% and holds it low for 41\,$\mu$s at power-on while block RAMs stabilize.
+Because the Verilog printer, \lean{machine}, and \lean{board} are not
+proved, Lean generates self-checking Verilog test benches from its
+verified models. For the ALU, it evaluates 400 vectors via
+\lean{Circuit.eval}. For \lean{machine}, it steps a 46-instruction
+program through \lean{Computer.tick} and records the registers and
+port words at every clock edge covering all 13 opcodes. For
+\lean{board}, it simulates a display test and Snake with timed button
+presses and records the SPI display bytes. Icarus Verilog then
+simulates the emitted circuit and hand-written modules against these
+embedded golden traces, aborting on any bit mismatch.
 
 % ---------------------------------------------------------------------------------------------
 \subsection{The Trusted Base}\label{sec:trust}
 
 Everything outside the solid green arrows in Fig.~\ref{fig:stack}
-belongs to the trusted base, for four reasons:\nopagebreak
-\begin{compactenum}
-\item \emph{Specifications}: the ISA semantics, the core-language
-semantics, and the definitions in Theorem~\ref{thm:e2e}
-($\mathrm{abs}$, $\mathrm{log}$, $\mathrm{portVal}$) define what
-correctness means.
-\item \emph{Physical-part models}: the proofs stop at single NAND gates
-and synchronous clock edges updating flip-flops and block RAMs; going
-lower would require formal semantics for Verilog, synthesis, and a
-reverse-engineered bitstream format~\cite{loow2019verified,loow2021lutsig}.
-\item \emph{Tested glue}: the source front end, the Verilog/ROM
-printer, and the two hand-written Verilog modules are checked by tests
-rather than proofs (only the printed circuit's bus wrapper is proved),
-and circuit parametricity (Sect.~\ref{sec:circuits}) relies on
-discipline.
-\item \emph{External tools and hardware}: the Lean kernel and compiler,
-the open-source FPGA toolchain, static timing, and the physical chip,
-display, and buttons.
-\end{compactenum}
-Our aim is to keep the human-audited core (the specifications, theorem
-statements, and hardware primitives) small enough to fit in one's head
-(for example, \SlocIsaImpl lines for the ISA and \SlocCoreLangImpl
-lines for the core language).
+belongs to the trusted base. First come the \emph{specifications}. The
+proof of Theorem~\ref{thm:e2e} is checked, but its statement is only
+as good as the definitions it is written in: the ISA, the
+core-language semantics, $\mathrm{abs}$, $\mathrm{log}$, and
+$\mathrm{portVal}$. Second are the \emph{physical-part models}: the
+proofs stop at NAND gates and clock edges updating flip-flops and
+block RAMs, since going lower requires formal semantics for Verilog,
+synthesis, and the bitstream
+format~\cite{loow2019verified,loow2021lutsig}. Third is the
+\emph{tested glue}: the front end, Verilog printer, and hand-written
+modules are tested rather than proved (only the bus wrapper is
+proved), and circuit parametricity (Sect.~\ref{sec:circuits}) relies
+on discipline. Finally, we trust the \emph{external tools and
+hardware}: the Lean kernel and compiler, the open-source FPGA
+toolchain, static timing, and the physical chip, display, and buttons.
 
 % ---------------------------------------------------------------------------------------------
 \subsection{The Games}\label{sec:game}
 
-We built two playable games on top of the stack: Snake
-(\LangLinesSnake source lines, \RomWords ROM words with the display
-library; Appendix~\ref{app:lang}) and two-player Pong with a square
-ball (\LangLinesPong source lines, \RomWordsPong ROM words). Snake
-stores its $20 \times 15$ board in a 512-word RAM grid (32 per row,
-padded with walls so wrapping modulo 512 eliminates edge checks) and
-encodes the snake body as an in-place linked list of direction marks
-from tail to head, redrawing only cells that change. Pong reuses the
-hardware, compiler, end-to-end theorem, and display library without
-change, keeping its entire state in ten RAM words with no randomness.
+We built two playable games on top of the stack: Snake and two-player
+Pong with a square ball.
 
-To verify a game, we write a tiny pure functional specification of its
-rules in Lean (\SlocSnakeSpecImpl lines for Snake, \SlocPongSpecImpl
-for Pong), independent of RAM and the display, together with a
-\lean{Shows} relation linking RAM words to abstract game state. A
-correctness theorem states that for every stream of button inputs (and,
-for Snake, some sequence of valid free-cell food placements), the core
-program's memory satisfies \lean{Shows} at the start of every frame.
-Composing with Theorem~\ref{thm:e2e}, with compiler acceptance
-discharged by kernel evaluation, carries the rules all the way down to
-the NAND circuit's RAM with no premise left (display pixel rendering
-itself remains tested rather than proved).
-
-\begin{table}[tbp]
-\caption{The two games: source lines (without the display library), ROM
-words (with it), specification rules, and proof size in lines of Lean
-(both proofs also share \SlocCoreLemmasProof lines of core-language
-lemmas).}
-\label{tab:games}
+\begin{wraptable}[5]{r}{0.52\textwidth}
+\vspace{-0.5\intextsep}
 \centering
-\footnotesize
-\setlength{\tabcolsep}{8pt}
+\small
+\setlength{\tabcolsep}{5pt}
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
-Game & Source lines & ROM words & Spec lines & Proof lines\\
+Game & Source & ROM & Spec & Proof\\
 \midrule
 Snake & \LangLinesSnake & \RomWords & \SlocSnakeSpecImpl & \SlocSnakeCorrectProof\\
 Pong  & \LangLinesPong & \RomWordsPong & \SlocPongSpecImpl & \SlocPongCorrectProof\\
 \bottomrule
 \end{tabular}
-\end{table}
+\end{wraptable}
+To verify a game, we write a tiny pure functional specification of its
+rules in Lean, independent of RAM and the display, together with a
+\lean{Shows} relation linking RAM words to abstract game state. A
+theorem states that for every button stream (and, for Snake, valid
+free-cell food placements), the core program's memory satisfies
+\lean{Shows} at every frame start. Composing with Theorem~\ref{thm:e2e}
+(discharging compiler acceptance by kernel evaluation) carries the
+rules down to the NAND circuit's RAM with no premise left; pixel
+rendering stays tested, not proved.
 
-Table~\ref{tab:games} highlights a sharp contrast. Both games are small
-and their specifications are tiny, yet the proofs are disproportionately
-large: Snake's \SlocSnakeCorrectProof-line proof alone exceeds all
-hardware proofs combined (\SlocHardwareProof lines). Most of this bulk comes from verifying lowered core programs (naming
-raw RAM addresses, proving address disjointness, and maintaining
-low-level grid and linked-list invariants), which explains why Pong's
-ten-word state cuts the proof to roughly a third of Snake's. Both game proofs were written
-by an AI assistant (Claude Code) and checked by the Lean kernel: the
-human-audited rules and \lean{Shows} statements stay tiny, while a
-future source-level program logic should shrink these proofs
-substantially.
+Similarly to the compiler, there is a sharp contrast. Both games are
+small and their specifications are tiny, yet the proofs are large:
+Snake's \SlocSnakeCorrectProof-line proof alone exceeds all hardware
+proofs combined (\SlocHardwareProof lines). Most of this bulk comes
+from verifying lowered core programs (naming raw RAM addresses,
+proving address disjointness, and maintaining low-level grid and
+linked-list invariants), which explains why Pong's ten-word state cuts
+the proof to roughly a third of Snake's. Both game proofs were written
+by Claude Code and checked by the Lean kernel: the human-audited rules
+and \lean{Shows} stay tiny, while a future source-level program logic
+should shrink these proofs substantially.
 
 % % ---------------------------------------------------------------------------------------------
 \section{Related Work}
 \label{sec:related}
 
-Our project sits at the intersection of three lines of work: small
-computers built from first principles, functional hardware description
-and verification, and end-to-end verified stacks.
+Our project sits at the intersection of from-scratch computers,
+functional hardware verification, and end-to-end verified stacks.
 
 \paragraph{From-scratch computers.}
 This project was inspired by \emph{nand2tetris}~\cite{nisan2021elements}
@@ -1314,8 +1308,8 @@ Cava~\cite{silveroak}, Kami~\cite{kami-icfp17},
 K\^oika~\cite{bourgeat2020koika}, and, in Lean~4,
 Sparkle~\cite{sparkle-hdl} (following Clash~\cite{baaij2010clash})
 offer richer hardware languages and often verified synthesis. Our
-kernel is deliberately minimal, with a single gate primitive (NAND) and
-a three-line evaluator, and avoids bit-blasting such as
+kernel is deliberately minimal, with one gate primitive (NAND) and a
+three-line evaluator, avoiding bit-blasting like
 \lean{bv\_decide}~\cite{boving2025bvdecide} to keep bus proofs
 width-parametric and readable.
 
@@ -1323,42 +1317,42 @@ width-parametric and readable.
 The CLI stack~\cite{bevier1989approach} and
 Verisoft~\cite{alkassar2008verisoft} pioneered full-stack verification.
 The closest modern FPGA stacks are L\"o\"ow et
-al.~\cite{loow2019verified}, who run verified
+al.~\cite{loow2019verified}, running verified
 CakeML~\cite{kumar2014cakeml} on the Silver processor in HOL4 down to a
 Verilog AST (with Lutsig~\cite{loow2021lutsig} extending proofs to
-netlists), and Erbsen et al.~\cite{erbsen2021integration}, who verify
-an embedded system in Coq from application through compiler to a Kami
-RISC-V processor on a Lattice FPGA using the same open-source
+netlists), and Erbsen et al.~\cite{erbsen2021integration}, verifying an
+embedded system in Coq from application through compiler to a Kami
+RISC-V processor on a Lattice FPGA with the same open-source
 toolchain~\cite{shah2019yosys}. Our stack is much smaller: a
 13-instruction processor, a recursion-free core language, and a
 textbook stack-machine
-compiler~\cite{nipkow2014concrete,bahr2015calculating} rather than an
-optimizing compiler like CompCert~\cite{leroy2009compcert}. Our Verilog
-boundary is also weaker than L\"o\"ow et al.'s, as our printer emits
-text without a formal Verilog semantics. In return, the proofs start at
-single NAND gates and establish progress as well as safety: every two
-clock edges execute one instruction and reach every frame, whereas
-Erbsen et al.'s end-to-end theorem is a trace safety
-property~\cite{erbsen2021integration}.
+compiler~\cite{nipkow2014concrete,bahr2015calculating} rather than
+CompCert~\cite{leroy2009compcert}. Our Verilog boundary is also weaker
+than L\"o\"ow et al.'s, as our printer emits text without a formal
+Verilog semantics. In return, our proofs start at single NAND gates and
+prove progress as well as safety: every two clock edges execute one
+instruction and reach every frame, whereas Erbsen et al.\ prove trace
+safety without progress~\cite{erbsen2021integration}.
 
 % % ---------------------------------------------------------------------------------------------
 \section{Conclusion}\label{sec:conclusion}
 
 Our initial results show that a computing stack at the scale of
-\emph{nand2tetris} can be both real and verified. Our 16-bit stack
-processor of \GatesComputer NAND gates already runs Snake on an
-entry-level FPGA, with one theorem guaranteeing that every accepted
-core program reaches every frame with matching memory and port writes
-for any button stream.
+\emph{nand2tetris} can be both real and verified: our \GatesComputer-gate
+16-bit stack processor already runs Snake on an entry-level FPGA, with
+one theorem guaranteeing frame-by-frame memory and port agreement for
+any accepted core program and button stream. Line counts stay small
+across the stack (\SlocIsaImpl lines for the ISA, \SlocCoreLangImpl for
+the core language, and \SlocStackImpl lines of definitions in total),
+keeping the overall scale reasonable.
 
 On the verification side, the two halves felt very different. The
 hardware proofs are concise (roughly a 1:1 ratio) and easy to follow,
 whereas a \SlocCompilerProof-line proof for a \SlocCompilerImpl-line
-compiler (9:1) is overwhelming. Here, LLMs proved both a blessing and
+compiler (\CompilerProofRatio:1) is overwhelming. Here, LLMs proved both a blessing and
 a curse: they make language experimentation cheap by filling in proofs
 from our specifications, yet proofs that succeed as if by magic
-quickly outgrow our understanding, challenging the project's premise
-that nothing is left to magic.
+quickly outgrow our understanding, challenging our no-magic premise.
 
 This project remains a work in progress, an ongoing experiment that we
 are still actively shaping. Next, we plan to improve the source
@@ -1497,8 +1491,10 @@ theorem end_to_end
 \newpage
 \section{The Computer on the Chip}\label{app:board}
 
-Fig.~\ref{fig:routed} shows the whole design after placement and routing~\cite{shah2019yosys}: the computer, its memories, and the board logic around them.
-It takes \FpgaCells of the 1280 logic cells and \FpgaRams of the 16 block RAMs of the chip (Sect.~\ref{sec:fpga}).
+Fig.~\ref{fig:routed} shows the whole design after placement and
+routing~\cite{shah2019yosys}: the computer, its memories, and the
+board logic around them. It takes \FpgaCells of the 1280 logic cells
+and \FpgaRams of the 16 block RAMs of the chip (Sect.~\ref{sec:fpga}).
 
 \begin{figure}[tbp]
 \centering

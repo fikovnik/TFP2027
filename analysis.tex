@@ -1,5 +1,5 @@
-% Code lines of lean-snake. sloc.py writes this file. Do not edit it.
-% Rules: see sloc.py.
+% Measurements of lean-snake. analysis.py writes this file. Do not edit it.
+% Rules: see analysis.py.
 \newcommand{\SlocCommit}{37199f6-dirty\xspace}
 % Circuit: src/Hw/Circuit.lean
 \newcommand{\SlocCircuitImpl}{32\xspace}
@@ -87,16 +87,16 @@
 \newcommand{\SlocCoreLemmasLines}{78\xspace}
 % Compiler: src/Sw/Compiler.lean, src/Sw/CompilerCorrect.lean, test/CompilerTest.lean
 \newcommand{\SlocCompilerImpl}{68\xspace}
-\newcommand{\SlocCompilerProof}{612\xspace}
+\newcommand{\SlocCompilerProof}{499\xspace}
 \newcommand{\SlocCompilerTest}{19\xspace}
-\newcommand{\SlocCompilerThms}{47\xspace}
-\newcommand{\SlocCompilerLines}{699\xspace}
+\newcommand{\SlocCompilerThms}{48\xspace}
+\newcommand{\SlocCompilerLines}{586\xspace}
 % End-to-end theorem: src/Main.lean
 \newcommand{\SlocMainImpl}{0\xspace}
-\newcommand{\SlocMainProof}{48\xspace}
+\newcommand{\SlocMainProof}{46\xspace}
 \newcommand{\SlocMainTest}{0\xspace}
 \newcommand{\SlocMainThms}{2\xspace}
-\newcommand{\SlocMainLines}{48\xspace}
+\newcommand{\SlocMainLines}{46\xspace}
 % Front end: src/Sw/Lang.lean, src/Sw/LangParser.lean, test/LangTest.lean
 \newcommand{\SlocFrontEndImpl}{294\xspace}
 \newcommand{\SlocFrontEndProof}{0\xspace}
@@ -152,35 +152,35 @@
 \newcommand{\SlocHarnessThms}{0\xspace}
 \newcommand{\SlocHarnessLines}{118\xspace}
 % emit: tools/Emit.lean
-\newcommand{\SlocEmitImpl}{63\xspace}
+\newcommand{\SlocEmitImpl}{51\xspace}
 \newcommand{\SlocEmitProof}{0\xspace}
 \newcommand{\SlocEmitTest}{0\xspace}
 \newcommand{\SlocEmitThms}{0\xspace}
-\newcommand{\SlocEmitLines}{63\xspace}
+\newcommand{\SlocEmitLines}{51\xspace}
 % Hardware: Circuit, Gates, Bus, Adder, Alu, Isa, Cycle, Cpu, Computer, Verilog, Emit
-\newcommand{\SlocHardwareImpl}{762\xspace}
+\newcommand{\SlocHardwareImpl}{750\xspace}
 \newcommand{\SlocHardwareProof}{475\xspace}
 \newcommand{\SlocHardwareTest}{148\xspace}
 \newcommand{\SlocHardwareThms}{75\xspace}
-\newcommand{\SlocHardwareLines}{1,385\xspace}
+\newcommand{\SlocHardwareLines}{1,373\xspace}
 % Software: Asm, CoreLang, Compiler, Main, FrontEnd
 \newcommand{\SlocSoftwareImpl}{515\xspace}
-\newcommand{\SlocSoftwareProof}{666\xspace}
+\newcommand{\SlocSoftwareProof}{551\xspace}
 \newcommand{\SlocSoftwareTest}{149\xspace}
-\newcommand{\SlocSoftwareThms}{50\xspace}
-\newcommand{\SlocSoftwareLines}{1,330\xspace}
+\newcommand{\SlocSoftwareThms}{51\xspace}
+\newcommand{\SlocSoftwareLines}{1,215\xspace}
 % Total: all layers
-\newcommand{\SlocTotalImpl}{1,787\xspace}
-\newcommand{\SlocTotalProof}{2,157\xspace}
+\newcommand{\SlocTotalImpl}{1,775\xspace}
+\newcommand{\SlocTotalProof}{2,042\xspace}
 \newcommand{\SlocTotalTest}{606\xspace}
-\newcommand{\SlocTotalThms}{213\xspace}
-\newcommand{\SlocTotalLines}{4,550\xspace}
+\newcommand{\SlocTotalThms}{214\xspace}
+\newcommand{\SlocTotalLines}{4,423\xspace}
 % Stack: Circuit, Gates, Bus, Adder, Alu, Isa, Cycle, Cpu, Computer, Verilog, Asm, Demo, CoreLang, Compiler, Main, FrontEnd, Harness, Emit
-\newcommand{\SlocStackImpl}{1,325\xspace}
-\newcommand{\SlocStackProof}{1,141\xspace}
+\newcommand{\SlocStackImpl}{1,313\xspace}
+\newcommand{\SlocStackProof}{1,026\xspace}
 \newcommand{\SlocStackTest}{447\xspace}
-\newcommand{\SlocStackThms}{125\xspace}
-\newcommand{\SlocStackLines}{2,913\xspace}
+\newcommand{\SlocStackThms}{126\xspace}
+\newcommand{\SlocStackLines}{2,786\xspace}
 % Games: Snake, Library, SnakeSpec, SnakeCorrect, CoreLemmas, Pong, PongSpec, PongCorrect
 \newcommand{\SlocGamesImpl}{462\xspace}
 \newcommand{\SlocGamesProof}{1,016\xspace}
@@ -195,10 +195,10 @@
 \newcommand{\SlocFigGameLines}{1,123\xspace}
 % FigCompiler: Compiler, Asm, Main
 \newcommand{\SlocFigCompilerImpl}{125\xspace}
-\newcommand{\SlocFigCompilerProof}{666\xspace}
+\newcommand{\SlocFigCompilerProof}{551\xspace}
 \newcommand{\SlocFigCompilerTest}{60\xspace}
-\newcommand{\SlocFigCompilerThms}{50\xspace}
-\newcommand{\SlocFigCompilerLines}{851\xspace}
+\newcommand{\SlocFigCompilerThms}{51\xspace}
+\newcommand{\SlocFigCompilerLines}{736\xspace}
 % FigCircuit: Circuit, Gates, Bus, Adder, Alu, Cpu, Computer
 \newcommand{\SlocFigCircuitImpl}{273\xspace}
 \newcommand{\SlocFigCircuitProof}{223\xspace}
@@ -206,11 +206,16 @@
 \newcommand{\SlocFigCircuitThms}{46\xspace}
 \newcommand{\SlocFigCircuitLines}{565\xspace}
 % FigVerilog: Verilog, Emit
-\newcommand{\SlocFigVerilogImpl}{270\xspace}
+\newcommand{\SlocFigVerilogImpl}{258\xspace}
 \newcommand{\SlocFigVerilogProof}{132\xspace}
 \newcommand{\SlocFigVerilogTest}{61\xspace}
 \newcommand{\SlocFigVerilogThms}{12\xspace}
-\newcommand{\SlocFigVerilogLines}{463\xspace}
+\newcommand{\SlocFigVerilogLines}{451\xspace}
+% Compiler proof-to-code ratio: CompilerProof / CompilerImpl
+\newcommand{\CompilerProofRatio}{7.3\xspace}
+% Hand-written Verilog modules: build/machine.v, build/board.v
+\newcommand{\VerilogMachineLines}{28\xspace}
+\newcommand{\VerilogBoardLines}{22\xspace}
 % NAND gates: the gate-count examples of test/HwTest.lean
 \newcommand{\GatesInv}{1\xspace}
 \newcommand{\GatesAndTwo}{2\xspace}
@@ -251,3 +256,6 @@
 \newcommand{\FpgaLuts}{636\xspace}
 \newcommand{\FpgaCarries}{11\xspace}
 \newcommand{\FpgaFlipFlops}{144\xspace}
+\newcommand{\FpgaYosysSec}{4.45\xspace}
+\newcommand{\FpgaNextpnrSec}{0.59\xspace}
+\newcommand{\FpgaSynthSec}{5.0\xspace}

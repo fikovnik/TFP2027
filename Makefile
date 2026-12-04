@@ -8,16 +8,16 @@ DRAWIO ?= drawio
 # lean-solution (build/viz/board.routed.svg). Inkscape renders it to a PDF file.
 INKSCAPE ?= inkscape
 
-# `make sloc` writes the numbers of lean-snake to sloc.tex as LaTeX commands: the code lines, the
+# `make analysis` writes the numbers of lean-snake to analysis.tex as LaTeX commands: the code lines, the
 # gates, and the results of `make computer` in lean-solution. Run `make computer` there first.
 # `make` does not run it, thus a change of the Lean code does not change the paper. If lean-snake
 # is in a different directory, give its path:
-#   make sloc LEAN_SNAKE=/path/to/lean-snake
+#   make analysis LEAN_SNAKE=/path/to/lean-snake
 LEAN_SNAKE ?= $(HOME)/Projects/lean-snake
 
 FIGURES := $(patsubst %.drawio.svg,%.pdf,$(wildcard figures/*.drawio.svg)) figures/board-routed.pdf
 
-.PHONY: all figures sloc clean
+.PHONY: all figures analysis clean
 
 all: figures
 	latexmk -pdf -interaction=nonstopmode main.tex
@@ -30,8 +30,8 @@ figures/%.pdf: figures/%.drawio.svg
 figures/board-routed.pdf: figures/board-routed.svg
 	$(INKSCAPE) --export-type=pdf --export-filename=$@ $<
 
-sloc:
-	out=$$(python3 -I sloc.py $(LEAN_SNAKE)) && printf '%s\n' "$$out" > sloc.tex
+analysis:
+	out=$$(python3 -I analysis.py $(LEAN_SNAKE)) && printf '%s\n' "$$out" > analysis.tex
 
 clean:
 	latexmk -C main.tex
