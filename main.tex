@@ -7,6 +7,8 @@
 \usepackage{xcolor}
 \usepackage{xspace}
 \usepackage{hyperref}
+\hypersetup{pdftitle={Building a Small Verified Computing System on an FPGA},
+  pdfauthor={Filip K\v{r}ikava}}
 \setlength{\marginparwidth}{3cm}
 \usepackage[textsize=scriptsize]{todonotes}
 \usepackage{amsmath}
@@ -109,7 +111,7 @@ the program's semantics at every frame. The circuits are implemented
 as functional programs in Lean that can be both simulated and printed
 as Verilog.
 
-% \keywords{Formal verification, Functional hardware description, Verified compilation, Lean~4, FPGA, Stack processor.}
+\keywords{Formal verification \and Functional hardware description \and Verified compilation \and Lean~4 \and FPGA \and Stack processor.}
 
 \end{abstract}
 
@@ -241,7 +243,7 @@ cells (LC) that can be programmed using a hardware description
 language. Our chip, the Lattice iCE40HX1K,\footnote{iCE40 LP/HX Family
 Data Sheet, FPGA-DS-02029-4.3,
 \url{https://www.latticesemi.com/view_document?document_id=49312}.} is
-one of the smallest with only 1280 LCs. Each LC has a lookup table
+one of the smallest with only 1,280 LCs. Each LC has a lookup table
 with four inputs (LUT4) and one flip-flop (FF). A LUT4 is a tiny
 16-bit memory that can compute any combinational function of up to
 four inputs, such as AND, OR, XOR, or a multiplexer. A flip-flop is a
@@ -259,7 +261,7 @@ bitstream are open source.
 % ---------------------------------------------------------------------------------------------
 \subsection{Constraints}\label{sec:constraints}
 
-Two numbers, the 1280 LCs and the 16 block RAMs, decide three choices
+Two numbers, the 1,280 LCs and the 16 block RAMs, decide three choices
 of the design: the kind of processor, the place of its stack, and the
 number of clock cycles of an instruction.
 
@@ -284,10 +286,10 @@ with its stack in the RAM, where each operation expands into many Hack
 instructions.
 
 Code size matters because the block RAMs are all the memory of our
-computer. In the 4096 words, we need to fit both program and data. In
+computer. In the 4,096 words, we need to fit both program and data. In
 a small experiment, compiling a part of the game directly to Hack
-instructions gave code 2.1x larger than ours, and compiling it through
-the book's virtual stack machine gave code 9.8x larger. At these
+instructions gave code $2.1\times$ larger than ours, and compiling it through
+the book's virtual stack machine gave code $9.8\times$ larger. At these
 ratios, the game could easily exceed the memory. Schr\"oder's
 Hack~\cite{schroeder-nand2tetris-fpga} that targets the same FPGA
 avoids this limit. It keeps only a boot loader in a block RAM and runs
@@ -305,12 +307,12 @@ of the state.
 Outside the block RAMs, the only storage of the chip is the flip-flop
 of a logic cell, which holds one bit. Following the \emph{from
 scratch} principle, we should use these flip-flops for the memory.
-However, with 1280 LCs, we would quickly run out of cells. Even a stack
+However, with 1,280 LCs, we would quickly run out of cells. Even a stack
 of 32 words would take 512 cells before the logic that selects a word.
 Therefore, we deviate here from first principles and instead use the
 16 block RAMs available in the chip. From them we build three separate
-memories, each with its own address: a ROM of 2048 words for the
-program, a RAM of 1024 words for the data, and a stack memory of 256
+memories, each with its own address: a ROM of 2,048 words for the
+program, a RAM of 1,024 words for the data, and a stack memory of 256
 words (leaving three blocks unused). Every word that the processor
 does not keep in a register now comes from a block RAM: the
 instruction, the stack words, and the data.
@@ -391,7 +393,7 @@ serve this aim.
 \item \emph{Direct ALU operations.} The three least significant bits
   of the ALU instruction word select an operation. They are passed to
   the ALU as they are (\lean{ltu}, whose word ends in \lean{1000}, is
-  thus operation 0). The comparisons push 1 or 0, so they don't need a
+  thus operation 0). The comparisons push 1 or 0, so they do not need a
   jump.
 \item \emph{The same two cycles for every instruction.} The fetch
   cycle sends addresses to the three memories (the ROM, the stack
@@ -644,7 +646,7 @@ state after $e$ clock edges from $\sigma_{\mathrm{HW}}$.
 
 \begin{theorem}[Hardware Simulation]
 \label{thm:hw}
-Let $\mathrm{abs}(\sigma_{\mathrm{HW}})$ read hardware state $\sigma_{\mathrm{HW}}$ as an ISA state: program counter $\mathrm{pc}$, the top $\mathrm{sp}$ words of $[t, n, \mathrm{stk}[\mathrm{sp}-1], \dots, \mathrm{stk}[0]]$ as the stack (dropping stale registers when $\mathrm{sp} < 2$, else $\mathrm{stk}[1]$ and $\mathrm{stk}[0]$, which are never live), and the 1,028-word data space equal to $\mathrm{ram}$ on $0..1023$, $\mathrm{io}$ on $1024..1027$, and $0$ above.
+Let $\mathrm{abs}(\sigma_{\mathrm{HW}})$ read hardware state $\sigma_{\mathrm{HW}}$ as an ISA state: program counter $\mathrm{pc}$, the top $\mathrm{sp}$ words of $[t, n, \mathrm{stk}[\mathrm{sp}-1], \dots, \mathrm{stk}[0]]$ as the stack (dropping stale registers when $\mathrm{sp} < 2$, else $\mathrm{stk}[1]$ and $\mathrm{stk}[0]$, which are never live), and the 1,028-word data space equal to $\mathrm{ram}$ on $0..1{,}023$, $\mathrm{io}$ on $1{,}024..1{,}027$, and $0$ above.
 Let $\mathrm{run}_{\mathrm{ISA}}(\mathit{rom}, x', \sigma_{\mathrm{ISA}}, k)$ run $k$ ISA steps from $\sigma_{\mathrm{ISA}}$ while writing button word $x'(i)$ into the input port after step $i$.
 Set $x'(i) = x(2i + 1)$.
 If $\sigma_{\mathrm{HW}}$ starts in a fetch cycle ($\mathrm{phase} = 0$) and every state $\mathrm{run}_{\mathrm{ISA}}(\mathit{rom}, x', \mathrm{abs}(\sigma_{\mathrm{HW}}), j)$ for $j < k$ satisfies the stack condition (no underflow and resulting depth at most 255), then
@@ -1181,9 +1183,9 @@ block RAMs) and \lean{board} (\VerilogBoardLines lines for clock divider,
 startup delay, and a two-stage button synchronizer). Because programs differ only in ROM, we run
 Yosys (logic synthesis to iCE40 primitives) and
 nextpnr~\cite{shah2019yosys} (placement and routing) once on the
-computer (about {\FpgaSynthSec}\,s)\footnote{Measured on an Apple
+computer (about {\FpgaSynthSec}\,s),\footnote{Measured on an Apple
 M3 with 24\,GB RAM: {\FpgaYosysSec}\,s in Yosys and {\FpgaNextpnrSec}\,s
-in nextpnr.}, and splice each program's ROM into the routed design with
+in nextpnr.} and splice each program's ROM into the routed design with
 \lean{icebram} before packing and flashing (under a second).
 
 The routed design uses \FpgaCells of 1,280 logic cells (\FpgaLuts LUTs,
@@ -1498,7 +1500,7 @@ theorem end_to_end
 
 Fig.~\ref{fig:routed} shows the whole design after placement and
 routing~\cite{shah2019yosys}: the computer, its memories, and the
-board logic around them. It takes \FpgaCells of the 1280 logic cells
+board logic around them. It takes \FpgaCells of the 1,280 logic cells
 and \FpgaRams of the 16 block RAMs of the chip (Sect.~\ref{sec:fpga}).
 
 \begin{figure}[b!]
